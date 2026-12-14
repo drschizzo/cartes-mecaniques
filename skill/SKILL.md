@@ -107,8 +107,25 @@ l'autre et dans un même lieu (au moins trois sortes par scène, en plus des rou
 | un toit se rabat, un pan bascule | `foldingRoof` (pans articulés à l'égout) poussés par des vérins `jackBetween` |
 | une coupole ou une flèche se referme | `umbrella` (fuseaux en tulipe, vis centrale, vérins) |
 | un mur d'enceinte se dresse, un village surgit | vagues d'instances `instanceWave` (`.fold`, `.rise`, `.grow`) en balayage |
-| un arc-boutant, un bras, un pont | pivots individuels animés, dans le sens qui ne traverse rien |
+| un arc-boutant, un bras, un pont | pivot sur une chape, mené par un petit vérin `jackBetween`, dans le sens qui ne traverse rien |
 | ce qui bat la mesure | balancier, régulateur à boules, cloches |
+
+**Chaque mouvement a sa cause, et l'audit le vérifie.** `audit` rejoue la boucle tous les 0,1 s et repère tout ce qui
+bouge (position, rotation, instances). Une pièce mobile doit déclarer ce qui la mène, sur elle-même, un de ses enfants
+fixes ou un parent fixe jusqu'à la pièce mobile suivante :
+- `userData.moteur = [organes]` : les pièces qui la poussent (vis, écrou, vérin, pignon, tiges de poussée). Elles doivent
+  **travailler** pendant au moins 80 % du temps où la pièce bouge, sinon c'est une erreur. `rackPinions` et
+  `jackBetween` le déclarent tout seuls sur le plateau ou la pièce qu'ils mènent ; les colonnades `RingColonnade` et
+  `LineArcade` (hors `fixed: true`) ont leurs tiges de poussée ;
+- `userData.moteur = 'vent'` (ou `'marée'`…) : une cause naturelle (ailes d'un moulin, bateaux) ;
+- `userData.mecanisme = true` : la pièce *est* un organe (roues, vis, vérins, cadrans, treuils) : elle n'a pas à se justifier.
+- **Rien ne grandit** : un changement d'échelle (hors instances) est toujours une erreur. Une pièce sort de son logement,
+  se déplie ou pivote ; un pinacle ne « pousse » pas.
+- Une colonnade engagée dans un mur ou une tour (`RingColonnade` / `LineArcade` posées contre un noyau) reste fixe
+  (`fixed: true`) : rien ne pourrait la sortir.
+- Un mécanisme caché est admis quand il est plausible (vis pendue sous une tour, écrou tournant dans les cryptes,
+  treuils dans la tour pour les tronçons d'une flèche), mais préfère ce qui se voit : vis-mères autour d'un bâtiment
+  qui monte, vérins sous les pans d'un toit, tige filetée et volant d'une vanne, moyeu au dos d'une statue articulée.
 
 **Un seul moteur.** Tout le train tourne d'un même mouvement, à vitesse constante : une manivelle (souvent celle de la
 croix de Malte) dont le nombre de tours suit un profil trapèze (`trap(t, a, b, r)` du modèle : démarrage et arrêt en
@@ -193,7 +210,7 @@ seulement quand le contact est voulu :
   contrôlée contre les pièces qui bougent indépendamment d'elle : une colonnade qui se replie là où une chambre des
   cloches est déjà rangée est un vrai défaut. `userData.range = [a, b]` : logée seulement dans ces pièces (et leurs
   enfants), par exemple le pied d'un arc-boutant dans la tête de sa culée. La marque vaut aussi pour les enfants ;
-- `a.userData.contact = b` : a est fixé sur b (les arcs posés sur leurs colonnes), contact voulu.
+- `a.userData.contact = b` (ou `[b, c…]`) : a (et tout son sous-arbre) est fixé sur b ou l'un de ses descendants (les arcs posés sur leurs colonnes, une vis dans son écrou), contact voulu.
   L'œil haut d'un vérin `jackBetween` est déjà déclaré logé dans la pièce qu'il mène.
 
 **Puis les images** :

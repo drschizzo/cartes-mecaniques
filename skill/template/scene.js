@@ -20,7 +20,7 @@ import {
   THREE, setup, run, onUpdate, cameraPath, sunPath, look,
   lerp, smooth, ease, hold, flight, orbitKey, seed, fbm, ridged, polyDist,
   brass, oldBrass, copper, steel, bluedSteel, marbleMat, feltMat, tileRoofMat, glowMat,
-  gear, GearTrain, crownGear, iris, slidingDoors, well, racks, rackPinions, engravedBrass, engrave, genevaDrive, genevaSteps, jackBetween,
+  gear, GearTrain, crownGear, iris, slidingDoors, well, racks, rackPinions, engravedBrass, engrave, genevaDrive, genevaSteps, jackBetween, leadScrew,
   reliefMap, mapFrame, scatterTowns, scatterTrees,
   lathe, mesh, bevelBox, bevelCylinder, corniceGeo, RingColonnade, LineArcade, foldingRoof, instances, stoneBox, stoneCylinder,
 } from 'cartes';
@@ -131,6 +131,9 @@ const SINK = y + 0.34;                                        // le haut de la l
 const lift2 = new THREE.Group(); lift2.position.set(SECOND.x, 0, SECOND.z); world.add(lift2);
 const BW = SECOND.w * 0.82, BD = SECOND.d * 0.6, BH = 0.34;
 mesh(bevelBox(SECOND.w - 0.02, 0.05, SECOND.d - 0.02), oldBrass(), lift2, { y: -0.025 });
+// le plateau monte sur quatre vis-mères qui tournent avec lui (chaque mouvement doit avoir son mécanisme : moteur)
+const screws2 = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => { const v = leadScrew({ r: 0.03, h: 0.7, pitch: 0.05 }); v.position.set(sx * (SECOND.w / 2 - 0.1), -0.76, sz * (SECOND.d / 2 - 0.1)); lift2.add(v); return v; });
+lift2.userData.moteur = screws2;
 mesh(stoneBox(BW, BH, BD, 0.5), stoneWall, lift2);
 const arcade = new LineArcade({ parent: lift2, z0: BD / 2 + 0.03, length: BW, n: 9, h: BH * 0.75, mat: stone });
 // toit à deux pans articulés sur l'arase des murs, rabattus par des vérins posés sur le plancher du comble
@@ -159,7 +162,7 @@ onUpdate(t => {
   rings.forEach((rg, i) => rg.deploy(smooth((U - (2 - i) - 0.69) / 0.5)));   // la galerie du haut sort la première
   lantern.material.emissiveIntensity = 4 * ease(t, 11, 12) * (1 - ease(t, 19.5, 20.5));
   doors.userData.set(oS(t));
-  lift2.position.y = -SINK2 * (1 - lS(t));
+  lift2.position.y = -SINK2 * (1 - lS(t)); screws2.forEach((v, i) => v.userData.set(lift2.position.y * (i % 2 ? 1 : -1)));
   arcade.deploy(smooth((lift2.position.y + 0.2) / 0.2));
   roof.userData.set(rS(t)); roofJacks.forEach(j => j.update());
 });

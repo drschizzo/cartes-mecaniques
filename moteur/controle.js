@@ -171,7 +171,9 @@ export function audit(t, { penetration = true, flottants = true, maxPairs = 400,
         const organes = o => { const l = []; for (let p = o; p && p !== world; p = p.parent) if (p.userData.organe) l.push(p); return l; };
         if (oa && ob && (oa === ob || isAncestor(oa, ob) || isAncestor(ob, oa))) continue;
         { const la = organes(a.o); if (la.length && organes(b.o).some(x => la.includes(x))) continue; }   // un même organe (statue, parapluie…)
-        if (a.o.userData.contact === b.o || b.o.userData.contact === a.o) continue;
+        // contact : la pièce (ou un de ses parents) déclare reposer sur cet objet ou sur l'un de ses descendants
+        const touches = (x, y) => { for (let p = x; p && p !== world; p = p.parent) { const c = p.userData.contact; if (c) for (const t of [].concat(c)) if (t === y || isAncestor(t, y)) return true; } return false; };
+        if (touches(a.o, b.o) || touches(b.o, a.o)) continue;
       }
       _b.copy(a.box).intersect(b.box); if (_b.isEmpty()) continue;
       const s = _b.getSize(_v); if (Math.min(s.x, s.y, s.z) < 0.006) continue;

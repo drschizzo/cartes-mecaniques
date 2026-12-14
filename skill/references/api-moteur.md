@@ -243,8 +243,14 @@ mouvement pour cette image.
   - `solide` : contrôlé aussi contre sa propre unité ;
   - `porte` : porté par une autre instance, comme un toit sur une maison ;
   - `scatter` et `decor` : posés par le moteur sur les villes, arbres et remparts, et sur le cadre.
+  - `moteur` : ce qui mène la pièce (liste d'organes ou cause naturelle) ; `mecanisme` : la pièce est un organe ;
+  - `contact` : objet (ou liste) sur lequel la pièce est fixée, contact voulu avec lui et ses descendants.
 - `motion(D, { dt })` (`window.motion()`) parcourt la boucle et mesure la vitesse au primitif des roues visibles,
   la vitesse du regard, l'orbite et les à-coups de la caméra (seuils dans `SKILL.md`). `audit` l'imprime en ligne
   `mouvement`.
+- `causes(D, { dt })` (`window.causes()`, appelé par `audit`) : contrôle de causalité. Toute pièce dont la matrice
+  change doit porter `userData.moteur` (liste d'organes qui travaillent ≥ 80 % du temps où elle bouge, ou une cause
+  naturelle en texte), ou être sous un `userData.mecanisme`, une roue, du `scatter`/`decor`/`libre`. Un changement
+  d'échelle non instancié est toujours une erreur.
 - `window.audit([t…])` et `window.setNear(n)` sont exposés par `run()`. `audit(t)` et `summarize()` s'importent aussi
   depuis `'cartes'`.

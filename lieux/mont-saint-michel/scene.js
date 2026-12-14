@@ -40,7 +40,7 @@ import {
   lerp, smooth, ease, hold, spring, loopSpline, seed, rnd, R, fbm, ridged, vnoise, polyDist, cyc,
   brass, oldBrass, copper, steel, bluedSteel, gilt, iron, woodMat, feltMat, slateRoofMat, leadRoofMat, graniteMat, glowMat, pixelTex,
   gear, GearTrain, crownGear, circlePath, governor, balance, iris, shutter, well, racks, rackPinions, engravedBrass, engrave, plate, screwHead,
-  genevaDrive, genevaSteps, foldingRoof, flight, orbitKey, prog,
+  genevaDrive, genevaSteps, foldingRoof, flight, orbitKey, prog, jackBetween, leadScrew,
   reliefMap, mapFrame, scatterTowns, scatterTrees, cityWall, instanceWave, clamp,
   lathe, mesh, bevelBox, bevelCylinder, gableRoofGeo, gableWallGeo, pinnacleGeo, columnGeo, instances, stoneBox, stoneCylinder,
 } from 'cartes';
@@ -190,7 +190,7 @@ const TRACKS = [Math.PI / 2 + 0.35, Math.PI / 2 + 0.35 + 2.094, Math.PI / 2 + 0.
 const SINK_M = 1.35, SINK_T = 0.45;
 { const w = well({ r: MONT.r, depth: 1.75 }), rk = racks({ r: MONT.r, depth: 1.75, angles: TRACKS }); w.name = 'puits du Mont'; rk.name = 'crémaillères du Mont'; world.add(w, rk); }
 const tombIris = iris({ r: TOMB.r, mat: tombArt }); tombIris.position.set(TOMB.x, 0, TOMB.z); tombIris.name = 'diaphragme de Tombelaine'; world.add(tombIris);
-{ const w = well({ r: TOMB.r, depth: 0.8 }); w.position.set(TOMB.x, 0, TOMB.z); world.add(w); }
+{ const w = well({ r: TOMB.r, depth: 0.8 }), rk = racks({ r: TOMB.r, depth: 0.75, angles: TRACKS }); w.position.set(TOMB.x, 0, TOMB.z); rk.position.set(TOMB.x, 0, TOMB.z); rk.name = 'crémaillères de Tombelaine'; world.add(w, rk); }
 
 // ═══════════════════════════════ LE ROCHER ═══════════════════════════════
 // le rocher est un relief polaire (dôme dissymétrique : abrupt au nord et à l'ouest, doux au sud-est), creusé de
@@ -281,7 +281,6 @@ for (const s of [-1, 1]) { mesh(stoneBox(CW, HN, 0.007, 0.3), wallMat, abbey, { 
 // le transept
 for (const s of [-1, 1]) mesh(stoneBox(CW, HN, 0.07, 0.3), wallMat, abbey, { x: CROSS0 + CW / 2, z: s * (CW / 2 + 0.035) });
 // le chœur flamboyant, plus haut, son abside, ses chapelles rayonnantes, arcs-boutants et pinacles
-let setPins = () => {};
 const HC = 0.118, CH0 = CROSS0 + CW, CHL = CHOIR1 - CH0, CHW = 0.08;
 mesh(stoneBox(CHL, HC, CHW, 0.3), wallMat, abbey, { x: CH0 + CHL / 2 });
 mesh(stoneCylinder(CHW / 2, HC, { unit: 0.3, seg: 48, open: false, thetaStart: 0, thetaLength: Math.PI }), wallMat, abbey, { x: CHOIR1 });
@@ -300,15 +299,25 @@ mesh(stoneCylinder(CHW / 2, HC, { unit: 0.3, seg: 48, open: false, thetaStart: 0
   const inMerveille = (x, z) => x < 0.2 + 0.012 && z < -(NW / 2 + AISLE + 0.006) + 0.012;
   for (const [x, z, dx, dz] of pts.filter(([x, z]) => !inMerveille(x, z))) {
     const a = Math.atan2(-dz, dx);
-    piers.push([x, 0, z, a, 1, 1, 1]); pins.push([x, 0.085, z, 0, 1, 1, 1]); arms.push([x, 0.075, z, a]);
+    // dist : de l'axe de la culée à la face du mur (chœur droit 3,5 cm, abside 4 cm)
+    piers.push([x, 0, z, a, 1, 1, 1]); pins.push([x, 0.085, z, 0, 1, 1, 1]); arms.push([x, z, a, dx === 0 ? 0.035 : 0.04]);
   }
   const pierIM = instances(stoneBox(0.014, 0.085, 0.014, 0.3), wallMat, piers, abbey);
-  // les pinacles poussent une fois les arcs-boutants rabattus (debout, ceux-ci passent à leur place)
-  const pinIM = instances(pinnacleGeo(0.0085, 0.04), wallMat2, pins, abbey), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), Sc = new THREE.Vector3();
-  setPins = k => { pins.forEach(([x, y, z], i) => { const e = Math.max(0.001, smooth(k * 1.6 - i * 0.06)); M4.compose(P.set(x, y, z), Q, Sc.set(e, e, e)); pinIM.setMatrixAt(i, M4); }); pinIM.instanceMatrix.needsUpdate = true; };
-  // arc-boutant : un bras articulé en tête de culée ; debout pendant la montée, il bascule contre le mur du chœur
-  const armGeo = bevelBox(0.042, 0.006, 0.006, { r: 0.002 }); armGeo.translate(0.021, 0, 0);
-  for (const [x, y, z, a] of arms) { const piv = new THREE.Group(); piv.position.set(x, y, z); piv.rotation.order = 'YZX'; piv.rotation.y = a; abbey.add(piv); mesh(armGeo, wallMat2, piv).userData.range = [pierIM]; flyers.push(piv); }   // le pied du bras est logé dans la tête de la culée
+  instances(pinnacleGeo(0.0085, 0.04), wallMat2, pins, abbey);
+  // arc-boutant : un bras articulé sur une chape d'acier bleui fixée à la face de la culée, côté mur (debout, il frôle
+  // le pinacle sans le toucher) ; un petit vérin, posé contre le mur du chœur, le rabat jusqu'à ce que sa tête y bute
+  // (autour de l'abside, il prend appui plus haut, au-dessus des toits coniques des chapelles rayonnantes)
+  const PX = 0.0125, PY = 0.075, FIN = 0.92, cheekGeo = bevelBox(0.011, 0.012, 0.0018, { r: 0.0005 }), pinGeo = new THREE.CylinderGeometry(0.0012, 0.0012, 0.0108, 12).rotateX(Math.PI / 2);
+  for (const [x, z, a, dist] of arms) {
+    const Lr = (dist - 0.0156) / Math.cos(FIN), armGeo = bevelBox(Lr, 0.006, 0.006, { r: 0.002 }); armGeo.translate(Lr / 2, 0, 0);
+    const base = new THREE.Group(); base.position.set(x, 0, z); base.rotation.y = a; abbey.add(base);
+    for (const sz of [-1, 1]) mesh(cheekGeo, bluedSteel(), base, { x: 0.007 + 0.0055, y: PY, z: sz * 0.0041 });
+    mesh(pinGeo, steel(), base, { x: PX, y: PY });
+    const piv = new THREE.Group(); piv.position.set(PX, PY, 0); base.add(piv); piv.userData.final = FIN;
+    const arm = mesh(armGeo, wallMat2, piv); arm.userData.contact = [base];
+    const an = new THREE.Object3D(); an.position.set(0.6 * Lr, -0.005, 0); piv.add(an);
+    flyers.push({ piv, j: jackBetween(base, new THREE.Vector3(dist - 0.0016, dist > 0.035 ? 0.07 : 0.06, 0), an, k => { piv.rotation.z = lerp(Math.PI / 2 - 0.04, FIN, k); }, { r: 0.0015 }) });
+  }
 }
 // toitures d'ardoise et de plomb (deux tronçons de nef, deux bras de transept : la croisée reste libre pour la tour)
 // toits articulés à l'égout : debout tant que l'abbaye monte, rabattus au premier cran de la croix de Malte
@@ -378,6 +387,12 @@ const MERV = { x0: -0.08, x1: 0.2, z0: -(NW / 2 + AISLE + 0.006), d: 0.09 };
     mesh(lathe([[0, 0.03], [0.002, 0.028], [0.0135, 0], [0, 0]], 32), slateS, abbey, { x, y: 0.09, z });
   }
 }
+// chaque pan est rabattu par ses vérins, posés sur l'arase des murs (le plancher du comble) ; deux vérins par pan
+// sur les longs toits, un sur les courts ; ceux des deux pans d'un même toit sont décalés pour ne pas se croiser
+const roofJacks = [];
+for (const r of roofsM) { const { L, w, wp, hinges } = r.userData, us = L > 0.1 ? [-0.18, 0.18] : [0];
+  for (const [hg, s] of hinges) for (const u of us) { const x = u * L + s * 0.006, an = new THREE.Object3D(); an.position.set(x, -0.0013, -s * 0.45 * wp); hg.add(an);
+    roofJacks.push(jackBetween(r, new THREE.Vector3(x, 0.0028, -s * 0.15 * w), an, r.userData.set, { r: 0.0022 })); } }
 // l'enceinte abbatiale : de hauts murs à contreforts qui descendent du plateau jusqu'au rocher, sur tout le pourtour
 // (ouest, pointe est, retours) ; c'est elle qui donne au Mont sa silhouette pyramidale
 {
@@ -406,6 +421,12 @@ const towerG = new THREE.Group(); abbey.add(towerG); towerG.userData.range = tru
  towerG.position.set(CROSS0 + CW / 2, 0, 0); towerG.name = 'tour de croisée';
 const TW = 0.064, TH = 0.12, T_UP = 0.09, T_DOWN = T_UP - TH - 0.11;
 mesh(stoneBox(TW, TH, TW, 0.3), wallMat, towerG);
+// la tour monte sur une vis pendue sous elle, qu'un écrou tournant, logé dans les cryptes, fait avancer ; chaque tronçon
+// de la flèche a la sienne, menée par un écrou porté par le tronçon d'en dessous
+const hexNut = (rr, th, mat = bluedSteel()) => { const g = new THREE.Group(); g.userData.mecanisme = true; mesh(bevelCylinder(rr, th, { b: Math.min(0.002, th * 0.2), seg: 6 }), mat, g, { y: -th / 2 }); return g; };
+const towerNut = hexNut(0.02, 0.012); towerNut.position.set(CROSS0 + CW / 2, -0.17, 0); abbey.add(towerNut);
+{ const sc = leadScrew({ r: 0.01, h: T_UP - T_DOWN + 0.02, pitch: 0.012 }); sc.position.y = -(T_UP - T_DOWN + 0.02); towerG.add(sc); sc.userData.mecanisme = false; sc.userData.range = true; sc.userData.contact = [towerNut]; }
+towerG.userData.moteur = [towerNut]; towerNut.userData.range = true; towerNut.userData.contact = [towerG];
 {
   const list = []; for (let f = 0; f < 4; f++) for (const u of [-0.014, 0.014]) { const a = f * Math.PI / 2; list.push([Math.cos(a) * (TW / 2 + 0.0005) - Math.sin(a) * u, TH - 0.045, -Math.sin(a) * (TW / 2 + 0.0005) - Math.cos(a) * u, a + Math.PI / 2, 1, 1, 1]); }
   instances(bevelBox(0.016, 0.034, 0.002, { r: 0.0008 }), dark, list, towerG);
@@ -424,6 +445,10 @@ const spire = SP.map(([r0, r1, h], i) => {
   return { s, h };
 });
 mesh(lathe([[0, 0.006], [0.034, 0.006], [0.036, 0.003], [0.036, 0], [0, 0]], 8), lead, spire[0].s, { y: -0.001 });
+// les deux tronçons hauts sont hissés par deux treuils logés dans la tour, de part et d'autre de l'axe où ils se rangent
+const winches = [-1, 1].map(sx => { const w = new THREE.Group(); w.position.set(sx * 0.02, TH - 0.02, 0); w.userData.mecanisme = true; w.userData.range = true; towerG.add(w);
+  mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.016, 16).rotateX(Math.PI / 2), steel(), w); return w; });
+spire[1].s.userData.moteur = [winches[0]]; spire[2].s.userData.moteur = [winches[1]];
 // saint Michel : robe, buste, tête, épée levée, ailes repliées puis ouvertes, sur un socle doré
 const michel = new THREE.Group(); spire[2].s.add(michel); michel.position.y = SP[2][2]; michel.name = 'saint Michel'; michel.userData.organe = true;
 const goldM = gilt({ kind: 'linear', anisotropy: 0.2 });
@@ -435,7 +460,9 @@ const wingShape = new THREE.Shape(); wingShape.moveTo(0, 0); wingShape.bezierCur
 const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.0008, bevelEnabled: true, bevelThickness: 0.0003, bevelSize: 0.0003, bevelSegments: 2, curveSegments: 12 });
 // repliées, les ailes se redressent dans leur plan (verticales, collées au dos) : elles tiennent dans la flèche
 const wings = [-1, 1].map(s => { const p = new THREE.Group(), q = new THREE.Group(); p.position.set(-0.002, 0.024, 0); p.userData.organe = true; michel.add(p); p.add(q); const w = mesh(wingGeo, goldM, q); w.scale.x = s; return { p, q, s }; });
-const setWings = k => wings.forEach(({ p, q, s }) => { p.rotation.y = s * lerp(1.45, 0.25, k) + Math.PI / 2; p.rotation.x = lerp(0, -0.25, k); q.rotation.z = s * lerp(0.66, 0, Math.min(1, k)); });
+const wingHub = hexNut(0.0022, 0.001, goldM); const hubAxis = new THREE.Group(); hubAxis.position.set(-0.0036, 0.024, 0); hubAxis.rotation.z = Math.PI / 2; michel.add(hubAxis); hubAxis.add(wingHub);
+wings.forEach(({ p, q }) => { p.userData.moteur = q.userData.moteur = [wingHub]; });
+const setWings = k => { wingHub.rotation.y = 2.4 * k; wings.forEach(({ p, q, s }) => { p.rotation.y = s * lerp(1.45, 0.25, k) + Math.PI / 2; p.rotation.x = lerp(0, -0.25, k); q.rotation.z = s * lerp(0.66, 0, Math.min(1, k)); }); };
 
 // les remparts au pied du rocher, au sud et à l'est, de la tour Gabriel à la tour du Nord
 const RAMP = []; for (let a = 150; a >= -62; a -= 18) { const r = (a > 100 ? 1.03 : a < -20 ? 1.02 : 1.07) * RR; RAMP.push([r * Math.cos(a * deg), r * Math.sin(a * deg)]); }
@@ -482,6 +509,7 @@ const RT = 0.32;
 function tombHeight(x, z) { const p = Math.hypot(x, z) / RT; if (p >= 1) return -0.004; let h = 0.13 * Math.pow(1 - p * p, 1.2) * (0.75 + 0.5 * ridged(x * 9 + 7, z * 9, 4, 9)); h += 0.006 * (fbm(x * 30, z * 30, 3, 4) - 0.5); return Math.max(-0.004, h * smooth((1 - p) / 0.05)); }
 const tombLift = new THREE.Group(); tombLift.position.set(TOMB.x, 0, TOMB.z); tombLift.name = 'Tombelaine'; world.add(tombLift);
 mesh(bevelCylinder(TOMB.r - 0.07, 0.05, { seg: 96 }), oldBrass(), tombLift, { y: -0.05 });
+const tombPinions = rackPinions({ r: TOMB.r, angles: TRACKS, parent: tombLift, y: -0.12 });
 mesh(rockGeo(RT, tombHeight, { nr: 26, ns: 140 }), rockMat, tombLift);
 { const tMap = { size: [2 * RT, 2 * RT], heightAt: tombHeight, inHole: () => false, landAt: (x, z) => Math.hypot(x, z) < RT * 0.85 ? 1 : 0, waterAt: () => 0, forestAt: () => 0.5 };
   const tr = scatterTrees(tMap, { tries: 600, density: () => 0.3, seedN: 5, scale: 0.6 }); tombLift.add(tr);
@@ -558,7 +586,11 @@ dam.position.set(damX, 0, DAMZ);
 for (let i = 0; i < 5; i++) mesh(stoneBox(0.026, 0.06, 0.05, 0.3), wallMat2, dam, { x: -0.12 + i * 0.06, y: -0.032 });
 mesh(bevelBox(0.29, 0.006, 0.03, { r: 0.002 }), wallMat2, dam, { y: 0.031 });
 for (const s of [-1, 1]) mesh(bevelBox(0.29, 0.006, 0.002, { r: 0.0008 }), iron(), dam, { y: 0.037, z: s * 0.014 });
-for (let i = 0; i < 4; i++) gates.push(mesh(bevelBox(0.032, 0.03, 0.005, { r: 0.0015 }), bluedSteel({ kind: 'linear' }), dam, { x: -0.09 + i * 0.06, y: -0.014 }));
+// chaque vanne pend à une tige filetée qui traverse la passerelle ; un volant-écrou, posé dessus, la fait monter
+const gateNuts = [];
+for (let i = 0; i < 4; i++) { const g = mesh(bevelBox(0.032, 0.03, 0.005, { r: 0.0015 }), bluedSteel({ kind: 'linear' }), dam, { x: -0.09 + i * 0.06, y: -0.014 }); gates.push(g);
+  const st = leadScrew({ r: 0.0018, h: 0.055, pitch: 0.003 }); st.position.y = 0.014; g.add(st); st.userData.mecanisme = false; st.userData.range = true;
+  const n = hexNut(0.0045, 0.003, iron()); n.position.set(-0.09 + i * 0.06, 0.0355, 0); dam.add(n); gateNuts.push(n); g.userData.moteur = [n]; }
 // les prés salés et leurs moutons
 {
   const body = new THREE.SphereGeometry(1, 14, 10), p = body.attributes.position, v = new THREE.Vector3();
@@ -646,14 +678,15 @@ onUpdate(t => {
   const rw = rampW(t), vw = villW(t); for (const w of waves) w.set(w.at === 'remparts' ? rw : vw);
   // l'abbaye, un cran de la croix par étape : toits, arcs-boutants, tour de croisée, deux tronçons de flèche, ailes
   const k = j => clamp(st - j);
-  roofsM.forEach(r => r.userData.set(k(0)));
-  flyers.forEach(p => { p.rotation.z = lerp(Math.PI / 2 - 0.04, 0.62, k(1)); }); setPins(clamp((k(1) - 0.85) / 0.15));
-  towerG.position.y = lerp(T_DOWN, T_UP, k(2));
+  roofsM.forEach(r => r.userData.set(k(0))); roofJacks.forEach(j => j.update());
+  flyers.forEach(({ piv, j }) => { piv.rotation.z = lerp(Math.PI / 2 - 0.04, piv.userData.final, k(1)); j.update(); });
+  towerG.position.y = lerp(T_DOWN, T_UP, k(2)); towerNut.rotation.y = towerG.position.y / 0.012 * 2 * Math.PI;
   spire[1].s.position.y = TH + lerp(0, SP[0][2], k(3));
   spire[2].s.position.y = TH + lerp(SP_DOWN[2] + SP[0][2] * k(3), SP[0][2] + SP[1][2], k(4));
+  spire.forEach(({ s }, i) => { if (i) winches[i - 1].rotation.z = (s.position.y - TH) / 0.005; });
   setWings(Math.min(1.08, k(5) * (1 + 0.08 * Math.sin(Math.PI * k(5)))));
   // Tombelaine
-  tombIris.userData.set(ot); tombLift.position.y = -SINK_T * (1 - Lt); tombCrown.rotation.y = 0.9 * Lt + 0.4 * ot;
+  tombIris.userData.set(ot); tombLift.position.y = -SINK_T * (1 - Lt); tombPinions.set(tombLift.position.y); tombCrown.rotation.y = 0.9 * Lt + 0.4 * ot;
   // la marée, les bateaux, le barrage, le cadran
   const wy = lerp(TIDE_LO, TIDE_HI, td); water.position.y = wy;
   { const C = water.geometry.attributes.color, a = C.array, WP = water.geometry.attributes.position.array;
@@ -671,7 +704,7 @@ onUpdate(t => {
     b.position.y = Math.max(ground, float) + (1 - aground) * 0.0008 * Math.sin(2 * Math.PI * (t / D * 9 + ph));
     b.rotation.set(aground * 0.2, ry + (1 - aground) * 0.25 * Math.sin(2 * Math.PI * (t / D + ph)), aground * 0.08, 'YXZ');
   }
-  gates.forEach((g, i) => { g.position.y = -0.014 + 0.024 * smooth(td * 1.6 - i * 0.15); });
+  gates.forEach((g, i) => { g.position.y = -0.014 + 0.024 * smooth(td * 1.6 - i * 0.15); gateNuts[i].rotation.y = (g.position.y + 0.014) / 0.003 * 2 * Math.PI; });
   hand.rotation.y = -lerp(-2.2, 2.2, td);
   sails.rotation.z = -2 * Math.PI * cyc(t, 5, D);
   lamp.material.emissiveIntensity = 5 * ease(t, 15.5, 17) * (1 - ease(t, 32, 33.5));
