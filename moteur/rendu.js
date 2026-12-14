@@ -66,10 +66,12 @@ export async function setup({ duration = 30, background = '#0b0907' } = {}) {
   pipeline = new THREE.RenderPipeline(renderer);
   pipeline.outputColorTransform = false;
   const sp = pass(scene, camera);
-  sp.setMRT(mrt({ output, diffuseColor, normal: packNormalToRGB(normalView), metalrough: vec2(metalness, roughness), velocity }));
-  for (const n of ['diffuseColor', 'normal', 'metalrough']) sp.getTexture(n).type = THREE.UnsignedByteType;
+  // 4 cibles au plus : WebGPU compte 8 octets par cible (même RGBA8) et plafonne à 32 par défaut.
+  // métallicité dans l'alpha de l'albédo, rugosité dans l'alpha de la normale
+  sp.setMRT(mrt({ output, diffuseColor: vec4(diffuseColor.rgb, metalness), normal: vec4(packNormalToRGB(normalView), roughness), velocity }));
+  for (const n of ['diffuseColor', 'normal']) sp.getTexture(n).type = THREE.UnsignedByteType;
   const color = sp.getTextureNode('output'), diffuse = sp.getTextureNode('diffuseColor'), depth = sp.getTextureNode('depth'), vel = sp.getTextureNode('velocity');
-  const mr = sp.getTextureNode('metalrough'), normalTex = sp.getTextureNode('normal'), normal = sample(u => unpackRGBToNormal(normalTex.sample(u)));
+  const normalTex = sp.getTextureNode('normal'), normal = sample(u => unpackRGBToNormal(normalTex.sample(u).rgb));
   Object.assign(U, { gi: uniform(LOOK.gi), ao: uniform(LOOK.ao), ssr: uniform(LOOK.ssr), mb: uniform(LOOK.motionBlur), grain: uniform(LOOK.grain), vig: uniform(LOOK.vignette), ca: uniform(LOOK.ca), t: uniform(0), focus: uniform(4), focal: uniform(LOOK.focalLength), bokeh: uniform(LOOK.bokeh), maxL: uniform(30) });
 
   // écrêtage des valeurs aberrantes (NaN, éclats spéculaires) : sinon bloom et TRAA les étalent
@@ -81,7 +83,7 @@ export async function setup({ duration = 30, background = '#0b0907' } = {}) {
     gi.radius.value = 1.2; gi.thickness.value = 0.25; gi.giIntensity.value = 6; gi.useLinearThickness.value = true;
     const ao = gi.getAONode().r, g = gi.getGINode().rgb;
     lit = lit.mul(mix(float(1), ao, U.ao)).add(diffuse.rgb.mul(g).mul(U.gi));
-    const refl = ssr(color, depth, normal, { metalnessNode: mr.r, roughnessNode: mr.g, camera });
+    const refl = ssr(color, depth, normal, { metalnessNode: diffuse.a, roughnessNode: normalTex.a, camera });
     refl.quality.value = QUALITY === 'haute' ? 0.7 : 0.45; refl.maxDistance.value = 1.5; refl.thickness.value = 0.02; refl.blurQuality = 2;
     lit = lit.add(refl.rgb.mul(U.ssr));
   }

@@ -142,6 +142,10 @@ mouvement pour cette image.
   qu'il accroche la lumière.
 - **Les ombres ne couvrent que ±7,5 unités** autour de `target` (soleil) : garde l'action dans cette zone, ou déplace
   `target` avec la caméra.
+- **Budget des cibles de rendu en WebGPU** : 8 octets par cible (même RGBA8), 32 au plus par défaut, soit 4 cibles.
+  La passe MRT en utilise déjà 4 (couleur, albédo + métallicité, normale + rugosité, vitesse). N'ajoute pas de
+  cible : range une nouvelle donnée dans un canal libre. WebGL2 n'a pas cette limite, donc une capture sans GPU ne
+  révèle pas l'erreur.
 - Le **rendu de capture sans GPU** passe par WebGL2 (SwiftShader). Le WebGPU natif ne s'y lance pas ; sur Mac avec
   Metal ou sur un PC avec GPU, le lecteur utilise WebGPU.
 - Un **texte gravé** passe par la police `"Liberation Serif"` ; sur Mac, la police de repli est Times. Écris les
