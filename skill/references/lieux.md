@@ -10,7 +10,8 @@ ce qui ferait leur spectacle. Pour chaque type ci-dessous, l'adaptation du langa
 | **Tour isolée** | tour de Pise, Big Ben, tour Eiffel, phare d'Alexandrie (état antique documenté), minaret de Djam | puits rond, diaphragme, crémaillères, étages qui se télescopent | inclinaison, horloge qui sonne, lanterne qui s'allume |
 | **Ensemble religieux** | place des Miracles, Angkor Vat, Borobudur, Kinkaku-ji, Sainte-Sophie | plusieurs puits, une longue chaîne qui les relie | toits qui se rabattent, coupole qui se pose, terrasses qui montent par niveaux |
 | **Cathédrale** | Notre-Dame de Paris, Chartres, Cologne, Sagrada Família | trappe rectangulaire, transept qui coulisse, flèches télescopiques | rosace éclairée de l'intérieur (`glowMat`), flèche qui pousse |
-| **Ville fortifiée** | Carcassonne, Dubrovnik, Avila, Mont-Saint-Michel | enceinte qui se lève par segments, tours rondes à diaphragme | ponts-levis, marée |
+| **Ville fortifiée** | Carcassonne, Dubrovnik, Avila | enceinte qui se lève par segments, tours rondes à diaphragme | ponts-levis, herses |
+| **Île, rocher habité** | Mont-Saint-Michel, Saint-Michael's Mount, Rocher de Monaco, Hydra | le rocher entier sur un plateau (relief polaire, village sur une rue, remparts au pied), rideau vers la terre | marée qui monte sur la grève, bateaux échoués qui se redressent |
 | **Ville sur l'eau** | Venise, Amsterdam, Saint-Pétersbourg | îles sur plateaux, canaux qui se remplissent | lagune qui monte, ponts qui pivotent |
 | **Site antique** | Acropole, Colisée, Gizeh, Petra, Machu Picchu | gradins et terrasses par assises, colonnades qui se dressent | colonnes qui se lèvent une à une, soleil qui se lève dans un axe |
 | **Région** | Toscane, Cappadoce, fjords de Norvège, baie d'Halong, Loire et ses châteaux | 4 à 8 petits sites, un relief fort, une chaîne qui court sur la carte | fleuve qui se remplit, montgolfières, bateaux sur des rails |
@@ -29,4 +30,6 @@ ce qui ferait leur spectacle. Pour chaque type ci-dessous, l'adaptation du langa
 
 ## Lieux déjà faits
 
-- `tour-de-pise` : Pise, la place des Miracles (tour, baptistère, cathédrale), dans la plaine de l'Arno.
+- `tour-de-pise` : Pise, la place des Miracles (tour, baptistère, cathédrale, Camposanto), dans la plaine de l'Arno.
+- `mont-saint-michel` : le Mont et Tombelaine dans la baie, la marée, le Couesnon et son barrage, Avranches,
+  Granville, Cancale ; abbaye à flèche télescopique et saint Michel doré.

@@ -2,6 +2,7 @@
 // pans, absides, coupoles, pinacles. Les répétitions sont instanciées : des milliers de colonnes ne coûtent rien.
 import * as THREE from 'three/webgpu';
 import { lerp } from './temps.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const V2 = (x, y) => new THREE.Vector2(x, y), UP = new THREE.Vector3(0, 1, 0);
 const _M = new THREE.Matrix4(), _Q = new THREE.Quaternion(), _V = new THREE.Vector3(), _S = new THREE.Vector3();
@@ -39,6 +40,7 @@ export class RingColonnade {
     Object.assign(this, { y0, n, rCol, rIn: rIn ?? rCol * 0.6, phase, colH: h - A.H, k: -1 });
     this.cols = new THREE.InstancedMesh(columnGeo(colR, this.colH), mat, n); this.arch = new THREE.InstancedMesh(A.g, archMat, n);
     for (const m of [this.cols, this.arch]) { m.castShadow = m.receiveShadow = true; parent.add(m); }
+    this.cols.name = 'colonnade (colonnes)'; this.arch.name = 'colonnade (arcs)';
     this.deploy(1);
   }
   deploy(k) {
@@ -67,6 +69,7 @@ export class LineArcade {
     const nc = ends ? n + 1 : n - 1;
     this.cols = new THREE.InstancedMesh(columnGeo(colR, this.colH, 14), mat, nc); this.arch = new THREE.InstancedMesh(A.g, archMat, n);
     for (const m of [this.cols, this.arch]) { m.castShadow = m.receiveShadow = true; this.g.add(m); }
+    this.g.name = 'arcature';
     this.deploy(1);
   }
   deploy(k) {
@@ -111,12 +114,27 @@ export function instances(geo, mat, list, parent) {
 
 /** multiplie les UV d'une géométrie (pour qu'une texture garde la même taille quelle que soit la pièce) */
 export function uvScale(geo, su, sv = su) { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv); uv.needsUpdate = true; return geo; }
-/** pavé dont les UV suivent les dimensions réelles de chaque face (texel / unité constant), posé sur y = 0 */
-export function stoneBox(w, h, d, unit = 0.5) {
-  const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
-  for (let f = 0; f < 6; f++) for (let i = 0; i < 4; i++) { const k = f * 4 + i; uv.setXY(k, uv.getX(k) * dims[f][0] / unit, uv.getY(k) * dims[f][1] / unit); }
-  g.translate(0, h / 2, 0); return g;
+/**
+ * Pavé à arêtes arrondies (biseau de rayon r) : une arête vive ne prend jamais la lumière, un biseau de quelques
+ * millimètres dessine chaque volume. Centré ; UV métriques par face si unit est donné (texel / unité constant).
+ */
+export function bevelBox(w, h, d, { r, seg = 2, unit } = {}) {
+  r = Math.min(r ?? 0.004, Math.min(w, h, d) * 0.45);
+  const g = new RoundedBoxGeometry(w, h, d, seg, r);
+  if (unit) {
+    const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]], uv = g.attributes.uv, idx = g.index, done = new Set();
+    g.groups.forEach((gr, f) => { for (let i = gr.start; i < gr.start + gr.count; i++) { const v = idx ? idx.getX(i) : i; if (done.has(v)) continue; done.add(v); uv.setXY(v, uv.getX(v) * dims[f][0] / unit, uv.getY(v) * dims[f][1] / unit); } });
+  }
+  g.clearGroups(); return g;
 }
+/** pavé de pierre biseauté, posé sur y = 0, UV métriques */
+export function stoneBox(w, h, d, unit = 0.5, r = 0.004) { const g = bevelBox(w, h, d, { r, unit }); g.translate(0, h / 2, 0); return g; }
+/** disque ou tambour à arêtes chanfreinées (plateaux, socles, chatons), posé sur y = 0 */
+export function bevelCylinder(r, h, { b = 0.004, seg = 96, rTop = r } = {}) {
+  b = Math.min(b, h * 0.4, r * 0.3);
+  return lathe([[0, h], [rTop - b, h], [rTop - b * 0.3, h - b * 0.3], [rTop, h - b], [r, b], [r - b * 0.3, b * 0.3], [r - b, 0], [0, 0]], seg);
+}
+
 /** cylindre ouvert à UV métriques (tour, tambour, mur d'abside) ; thetaStart/Length en option */
 export function stoneCylinder(r, h, { unit = 0.5, seg = 96, open = true, thetaStart = 0, thetaLength = Math.PI * 2, rTop = r } = {}) {
   const g = new THREE.CylinderGeometry(rTop, r, h, seg, 1, open, thetaStart, thetaLength); g.translate(0, h / 2, 0);

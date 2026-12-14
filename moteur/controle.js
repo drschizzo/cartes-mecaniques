@@ -1,0 +1,161 @@
+// Contrôles automatiques de la scène, à un instant t : engrenages, objets flottants, objets qui traversent la carte ou
+// d'autres objets, maisons et arbres mal placés. Appelé par `node outils/capture.mjs audit <lieu>` (via window.audit).
+//
+// Conventions qui rendent le contrôle utile :
+//  · chaque enfant direct de `world` est une « unité » (un monument, une roue, la carte…) ; nomme-la (obj.name) ;
+//  · deux unités ne doivent pas s'interpénétrer ; au sein d'une unité, les pièces peuvent se loger les unes dans les
+//    autres (rangement), sauf les pièces marquées `userData.solide = true` (contrôlées contre toute leur unité) ;
+//  · `userData.libre = true` exempte une pièce du contrôle des flottants (oiseau, nuage, faisceau de lumière).
+import * as THREE from 'three/webgpu';
+import { world, poseAt } from './rendu.js';
+
+const TOL = 0.004;                                     // contact : 4 mm à l'échelle de la scène
+const _b = new THREE.Box3(), _m = new THREE.Matrix4(), _v = new THREE.Vector3();
+
+function nameOf(o) {
+  const parts = []; let p = o;
+  while (p && p !== world) { if (p.name) parts.unshift(p.name); p = p.parent; }
+  const g = o.geometry?.type?.replace('Geometry', '') || o.type;
+  return (parts.join(' › ') || '(sans nom)') + ` [${g}${o.isInstancedMesh ? ' ×' + o.count : ''}]`;
+}
+const unitOf = o => { let p = o; while (p.parent && p.parent !== world) p = p.parent; return p; };
+const visible = o => { let p = o; while (p) { if (!p.visible) return false; p = p.parent; } return true; };
+
+/** sommets d'un maillage en coordonnées monde (au plus `max`, instances comprises) */
+function worldVerts(o, max = 300) {
+  const pos = o.geometry.attributes.position, out = [], n = pos.count;
+  const inst = o.isInstancedMesh ? o.count : 1, per = Math.max(1, Math.floor(max / inst)), step = Math.max(1, Math.floor(n / per));
+  for (let k = 0; k < inst; k++) {
+    if (o.isInstancedMesh) { o.getMatrixAt(k, _m); _m.premultiply(o.matrixWorld); } else _m.copy(o.matrixWorld);
+    for (let i = 0; i < n; i += step) out.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(_m));
+  }
+  return out;
+}
+function boxOf(o) {
+  if (o.isInstancedMesh) { if (!o.boundingBox) o.computeBoundingBox(); return o.boundingBox.clone().applyMatrix4(o.matrixWorld); }
+  if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+  return o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+}
+
+const rc = new THREE.Raycaster(), DIRS = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]].map(d => new THREE.Vector3(...d));
+/** un point est « dedans » si un rayon dans chacune des six directions rencontre le maillage (heuristique robuste aux maillages ouverts) */
+function inside(p, o) {
+  for (const d of DIRS) { rc.set(p, d); rc.far = 50; if (!rc.intersectObject(o, false).length) return false; }
+  return true;
+}
+
+/**
+ * Contrôle la scène à l'instant t. Renvoie une liste de { type, gravite, quoi, ou, detail }.
+ * options : { penetration: true, flottants: true, maxPairs: 400 }
+ */
+export function audit(t, { penetration = true, flottants = true, maxPairs = 400 } = {}) {
+  poseAt(t); world.updateMatrixWorld(true);
+  const issues = [], add = (type, gravite, quoi, ou, detail = '') => issues.push({ t, type, gravite, quoi, ou: ou && [+ou.x.toFixed(2), +ou.y.toFixed(3), +ou.z.toFixed(2)], detail });
+  let relief = null; world.traverse(o => { if (o.userData.relief) relief = o.userData.relief; });
+  const H = relief ? relief.heightAt : () => 0, inHole = relief ? relief.inHole : () => false;
+
+  // ── 1. engrenages ──
+  const gears = []; world.traverse(o => { if (o.userData.N && o.userData.rp && visible(o)) gears.push(o); });
+  const gp = gears.map(g => { g.getWorldPosition(_v); return { g, x: _v.x, y: _v.y, z: _v.z, ...g.userData }; });
+  for (let i = 0; i < gp.length; i++) for (let j = i + 1; j < gp.length; j++) {
+    const a = gp[i], b = gp[j], ya = [a.y, a.y + a.thick], yb = [b.y, b.y + b.thick];
+    if (ya[1] <= yb[0] + 0.001 || yb[1] <= ya[0] + 0.001) continue;
+    const d = Math.hypot(a.x - b.x, a.z - b.z);
+    if (d < 1e-4) continue;                                        // même axe
+    const ring = (o, p) => o.rIn && d + p.ra < o.rIn - 0.005;       // roue entièrement dans le trou d'une couronne
+    if (ring(a, b) || ring(b, a)) continue;
+    if (d < a.ra + b.ra - 0.003 && Math.abs(d - (a.rp + b.rp)) > 0.3 * a.m)
+      add('engrenages', 'erreur', `${nameOf(a.g)} ↔ ${nameOf(b.g)}`, new THREE.Vector3(a.x, a.y, a.z), `chevauchement : entraxe ${d.toFixed(3)}, engrènement à ${(a.rp + b.rp).toFixed(3)}`);
+  }
+  for (const a of gp) {
+    if (a.rIn || a.y < -0.02) continue;                          // couronnes ; pignons dans les puits
+    if (inHole(a.x, a.z, a.ra - 0.01)) add('engrenages', 'erreur', nameOf(a.g), new THREE.Vector3(a.x, a.y, a.z), 'roue au-dessus d\'une ouverture');
+    let hmax = -1; for (let k = 0; k < 12; k++) { const q = k / 12 * Math.PI * 2; for (const r of [0, a.ra * 0.5, a.ra]) hmax = Math.max(hmax, H(a.x + r * Math.cos(q), a.z + r * Math.sin(q))); }
+    if (a.y > -0.02 && a.y < 0.02 && hmax > a.y + 0.003) add('engrenages', 'erreur', nameOf(a.g), new THREE.Vector3(a.x, a.y, a.z), `roue enfoncée dans le relief (sol ${hmax.toFixed(3)} > roue ${a.y.toFixed(3)})`);
+  }
+
+  // ── 2. maillages ──
+  const meshes = []; world.traverse(o => { if ((o.isMesh || o.isInstancedMesh) && visible(o) && !o.userData.relief) meshes.push(o); });
+  const scatter = o => { let p = o; while (p && p !== world) { if (p.userData.scatter) return true; p = p.parent; } return false; };
+  const decor = o => { let p = o; while (p && p !== world) { if (p.userData.decor) return true; p = p.parent; } return false; };
+  const ancre = o => { let p = o; while (p && p !== world) { if (p.userData.ancre) return true; p = p.parent; } return false; };   // ancré dans le sol ou l'eau (pont, bateau)
+  const items = meshes.filter(o => !decor(o)).map(o => ({ o, box: boxOf(o), unit: unitOf(o), scatter: scatter(o) }));
+
+  // 2a. maisons, arbres, remparts : pas sur la mécanique, pas dans les ouvertures, posés sur le relief
+  const isGear = it => !!it.unit.userData.N;
+  const solids = items.filter(it => !it.scatter && !isGear(it) && it.box.max.y > 0.01);
+  // (les groupes posés sur un monument, comme un village sur son rocher, suivent leur propre relief : seuls ceux
+  // posés directement sur la carte sont contrôlés ici)
+  for (const it of items.filter(i => i.scatter && i.o.isInstancedMesh && i.unit.userData.scatter)) {
+    let bad = 0, flo = 0, ex = null;
+    for (let k = 0; k < it.o.count; k++) {
+      it.o.getMatrixAt(k, _m); _m.premultiply(it.o.matrixWorld); _v.setFromMatrixPosition(_m);
+      const x = _v.x, z = _v.z;
+      const onGear = gp.some(a => Math.hypot(x - a.x, z - a.z) < a.ra + 0.01 && (!a.rIn || Math.hypot(x - a.x, z - a.z) > a.rIn));
+      const onSolid = solids.some(s => x > s.box.min.x && x < s.box.max.x && z > s.box.min.z && z < s.box.max.z && s.box.max.y > H(x, z) + 0.01 && s.unit !== it.unit && !s.o.userData.relief);
+      if (inHole(x, z, 0.03) || onGear || onSolid) { bad++; ex = ex || _v.clone(); }
+      if (!it.o.userData.porte && _v.y > H(x, z) + 0.006) flo++;
+    }
+    if (bad) add('placement', 'erreur', nameOf(it.o), ex, `${bad} instance(s) sur un engrenage, un monument ou une ouverture`);
+    if (flo) add('flottant', 'avertissement', nameOf(it.o), null, `${flo} instance(s) au-dessus du relief`);
+  }
+
+  // 2b. traversée de la carte hors des ouvertures
+  if (relief) for (const it of items) {
+    if (it.scatter || ancre(it.o) || it.box.max.y < -0.02 || it.box.min.y > 0.3) continue;
+    let below = 0, above = 0, ex = null;
+    for (const p of worldVerts(it.o, 400)) {
+      const h = H(p.x, p.z);
+      if (inHole(p.x, p.z, 0.03)) continue;
+      if (Math.abs(p.x) > relief.size[0] / 2 || Math.abs(p.z) > relief.size[1] / 2) continue;
+      if (p.y < h - 0.006) { below++; ex = ex || p; } else if (p.y > h + 0.003) above++;
+    }
+    if (below && above) add('carte', 'erreur', nameOf(it.o), ex, `${below} sommet(s) sous la carte hors d'une ouverture : l'objet la traverse`);
+  }
+
+  // 2c. flottants : rien au niveau de la base de l'objet (ni autre pièce, ni relief)
+  if (flottants) for (const it of items) {
+    if (it.scatter || it.o.userData.libre || ancre(it.o) || it.box.max.y < -0.01) continue;
+    const b = it.box, cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
+    if (b.min.y <= H(cx, cz) + TOL && !inHole(cx, cz, 0)) continue;
+    // soutenu : quelque chose au niveau de sa base, ou une pièce de la même unité qui le touche (objet suspendu, articulé)
+    const ok = items.some(o2 => o2 !== it && !o2.scatter && o2.unit === it.unit && o2.box.clone().expandByScalar(TOL).intersectsBox(b)) || items.some(o2 => o2 !== it && !o2.scatter &&
+      o2.box.min.x - TOL <= b.max.x && o2.box.max.x + TOL >= b.min.x && o2.box.min.z - TOL <= b.max.z && o2.box.max.z + TOL >= b.min.z &&
+      o2.box.min.y - TOL <= b.min.y && o2.box.max.y + TOL >= b.min.y);
+    if (!ok) add('flottant', 'erreur', nameOf(it.o), b.min, `base à y = ${b.min.y.toFixed(3)} : rien dessous ni autour`);
+  }
+
+  // 2d. interpénétrations entre unités (et pièces « solides » contre leur unité)
+  if (penetration) {
+    const cand = [];
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+      const a = items[i], b = items[j];
+      if (a.scatter || b.scatter || (isGear(a) && isGear(b))) continue;
+      const same = a.unit === b.unit;
+      if (same && !a.o.userData.solide && !b.o.userData.solide) continue;
+      _b.copy(a.box).intersect(b.box); if (_b.isEmpty()) continue;
+      const s = _b.getSize(_v); if (Math.min(s.x, s.y, s.z) < 0.006) continue;
+      if (_b.max.y < -0.01) continue;                              // sous la carte : invisible
+      cand.push([a, b, s.x * s.y * s.z]);
+    }
+    cand.sort((p, q) => q[2] - p[2]);
+    const sides = new Map(); for (const it of items) { const m = it.o.material; if (m && !Array.isArray(m)) { sides.set(m, m.side); m.side = THREE.DoubleSide; } }
+    for (const [a, b] of cand.slice(0, maxPairs)) {
+      for (const [p, q] of [[a, b], [b, a]]) {
+        let hit = null, n = 0;
+        _b.copy(a.box).intersect(b.box);
+        for (const v of worldVerts(p.o, 160)) { if (v.y < -0.005 || !_b.containsPoint(v) || (v.y < H(v.x, v.z) - 0.002 && !inHole(v.x, v.z, 0))) continue; if (++n > 60) break; if (inside(v, q.o)) { hit = v; break; } }   // (un sommet sous la carte, hors ouverture, est invisible)
+        if (hit) { add('penetration', 'erreur', `${nameOf(p.o)} dans ${nameOf(q.o)}`, hit); break; }
+      }
+    }
+    for (const [m, s] of sides) m.side = s;
+  }
+  return issues;
+}
+
+/** regroupe les problèmes de plusieurs instants : un même défaut n'est listé qu'une fois, avec ses instants */
+export function summarize(all) {
+  const map = new Map();
+  for (const i of all) { const k = i.type + '|' + i.quoi + '|' + i.detail.replace(/[\d.]+/g, '#'); const e = map.get(k) || { ...i, times: [] }; e.times.push(i.t); map.set(k, e); }
+  return [...map.values()].sort((a, b) => (a.gravite === 'erreur' ? 0 : 1) - (b.gravite === 'erreur' ? 0 : 1) || a.type.localeCompare(b.type));
+}

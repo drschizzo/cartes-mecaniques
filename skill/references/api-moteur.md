@@ -16,14 +16,14 @@ est en y ≈ 0 et 1 unité ≈ 1/24 de la largeur de la carte (mesure tout en un
 |---|---|
 | `const { world, scene, camera, renderer } = await setup({ duration: D, background })` | crée le rendu (WebGPU, repli WebGL2), l'environnement d'atelier, le soleil (ombre 4096², ±7,5 unités) et la post-production. Ajoute tout à `world`. |
 | `onUpdate(t => { … })` | pose la scène à l'instant `t ∈ [0, D)`. La fonction doit être **pure** : elle ne dépend que de `t`. Plusieurs sont permises. |
-| `cameraPath(t => ({ pos, target, fov?, focus?, focal?, bokeh? }))` | la caméra ; `focus` vaut par défaut la distance à `target`. |
+| `cameraPath(t => ({ pos, target, fov?, focus?, aperture?, bokeh? }))` | la caméra. La mise au point (`focus`) vaut par défaut la distance à `target` : vise le sujet. La profondeur de champ suit une lentille mince, donc les plans larges sont nets et les gros plans ont un fond flou. |
 | `sunPath(t => ({ pos, target?, color?, power? }))` | le soleil, qui donne la seule ombre portée. Garde-le bas (élévation 0,4 à 0,6 rad) pour des ombres longues. |
 | `look(t => ({ exposure, … }))` | fait varier des réglages de `LOOK` dans la boucle. |
-| `LOOK` | réglages d'image : `exposure, env, sunColor, sunPower, fill, fov, focalLength, bokeh, bloom, bloomThreshold, grain, vignette, ca, gi, ao, ssr, motionBlur`. Modifie-les avant `run()`. |
+| `LOOK` | réglages d'image : `exposure, env, sunColor, sunPower, fill, fov, aperture, bokeh, sharpen, bloom, bloomThreshold, grain, vignette, ca, gi, ao, ssr, motionBlur`. Modifie-les avant `run()`. |
 | `run({ duration })` | lance le lecteur (Espace pour la pause, ←/→ pour ±1 s) ; en capture, expose `window.renderAt`. |
 
-Paramètres d'URL : `?t=12` (départ), `?q=haute|moyenne|basse`, `?webgl` (force WebGL2), `?w=&h=&pr=`, `?debug=raw|lit|aa|dof|bloom`
-(étapes de la post-production). La scène lit elle-même `?cam=x,y,z,tx,ty,tz` (voir le modèle).
+Paramètres d'URL : `?t=12` (départ), `?q=haute|moyenne|basse`, `?webgl` (force WebGL2), `?w=&h=&pr=`, `?debug=raw|lit|aa|dof|coc|bloom`
+(étapes de la post-production ; `coc` affiche la carte du flou : noir = net). La scène lit elle-même `?cam=x,y,z,tx,ty,tz` (voir le modèle).
 
 La chaîne de post-production est la suivante : passe MRT, puis écrêtage HDR, SSGI (occlusion et illumination
 indirecte), SSR, flou de mouvement, TRAA, profondeur de champ (32 échantillons), bloom, tone mapping AgX, et enfin
@@ -49,11 +49,15 @@ mouvement pour cette image.
 - Métaux brossés avec anisotropie, ternissure et rayures : `brass, oldBrass, gilt, copper, steel, bluedSteel, bronze,
   iron` (`o` facultatif : `{ kind: 'circular' | 'linear', anisotropy, side, … }`). `circular` est fait pour les pièces
   tournantes, dont les UV sont centrés (engrenages, plateaux) ; `linear` pour les plaques et les barres.
-- `metalMat({ color, tarnish, amount, kind, anisotropy, variant })` : un métal sur mesure.
+- `metalMat({ color, tarnish, amount, kind, anisotropy, variant, matte })` : un métal sur mesure. `matte` (0 à 1) rend
+  le métal plus mat. Une grande surface plate vue de dessus (plateau, cadre, trappe) en demande 0,3 à 0,6, sinon elle
+  reflète le plafond de l'atelier comme un miroir. `oldBrass` est à 0,3 par défaut.
 - `marbleMat({ color, vein, band, stripes, courses, blocks, joint, rough, repeat, s })` : marbre ou pierre de taille.
   `courses`/`blocks` donnent les assises et les joints par unité d'UV, `stripes` les bandes alternées (style pisan ou
   siennois), `s` la graine. Avec `stoneBox`/`stoneCylinder`, la taille des pierres reste constante.
-- `tileRoofMat({ color, repeat })`, `leadRoofMat({ repeat })`, `woodMat({ color, dark, repeat })`,
+- `graniteMat({ color, dark, courses, blocks, joint, repeat, rough, s })` : granit moucheté à lichens, appareillé ou brut
+  (rochers, murs bretons et normands).
+- `tileRoofMat({ color, repeat })`, `slateRoofMat({ color, repeat })` (ardoise en rangs décalés), `leadRoofMat({ repeat })`, `woodMat({ color, dark, repeat })`,
   `feltMat(color, repeat)`, `plasterMat()`, `glowMat(color, intensity)` (fenêtres, lanternes, lave).
 - Bas niveau : `pixelTex(w, h, (u, v, px, py) => [r, g, b], { srgb, draw })`, `canvasTex`, `srgb`, `mix3`.
   Les textures sont mises en cache. Pour une couleur nouvelle (ardoise, cuivre vert-de-grisé, brique, tuile vernissée),
@@ -79,12 +83,24 @@ mouvement pour cette image.
   K pixels par unité. Les décors prêts à l'emploi sont `engrave.ring(g, K, r, w)`, `ticks(g, K, r, n, long, mid)`,
   `circleText(g, K, r, txt, size)`, `labels(g, K, r, list)` et `rose(g, K, r, points)`. Range `S` dans
   `mat.userData.S` pour que l'`iris` reprenne la même gravure (voir `art()` dans le modèle).
-- `iris({ r, n, mat })` : diaphragme à lames sous la carte, ouvert avec `.userData.set(k)` (0 fermé, 1 ouvert).
+- `governor({ h })` : régulateur à boules. `.userData.set(angle, k)` : rotation de l'axe et écartement (0 à 1) ; fais
+  dépendre `k` de la vitesse du train (différence finie de ta fonction d'entraînement).
+- `balance({ r })` : balancier spiral sous son pont vissé. `.userData.set(phase)` avec `cyc(t, n, D)` (n entier : la
+  boucle reste exacte).
+- Chaque roue porte un rubis serti au centre de son moyeu. Pour poser une pièce coaxiale par-dessus (un régulateur, par
+  exemple), crée la roue avec `axle: false`.
+- `iris({ r, n, mat })` : diaphragme à lames sous la carte, ouvert avec `.userData.set(k)` (0 fermé, 1 ouvert). Ses lames
+  reculent sous la carte jusqu'à 2 r du centre, juste sous la surface (y −0,004 à −0,02) : **le relief doit rester au
+  niveau 0 dans tout ce disque**, sinon elles dépassent (une grève, une mer, une rivière basse autour du puits).
+- `shutter({ w, d, mat, S, travel })` : rideau, une seule plaque gravée qui coulisse sous la carte (selon x local ; tourne
+  le groupe pour la direction). Il ne demande un terrain à niveau que sur sa course : c'est le choix pour un puits au bord
+  de l'eau, la plaque partant vers la terre. `.userData.set(k)`.
 - `slidingDoors({ w, d, mat })` : trappe à deux vantaux, avec `.userData.set(k)`. Fais-la tourner (`rotation.y`) pour
   aligner l'ouverture.
 - `well({ r } | { w, d }, depth)` : le puits (parois d'acier bleui), sans couvercle.
-- `racks({ r, depth, angles })` : crémaillères le long d'un puits rond. `rackPinions({ r, angles, parent })` renvoie
-  `{ set(dy) }` : les pignons du plateau roulent dessus quand le plateau monte.
+- `racks({ r, depth, angles })` : crémaillères le long d'un puits rond. `rackPinions({ r, angles, parent, y })` renvoie
+  `{ set(dy) }` : les pignons du plateau roulent dessus quand le plateau monte. Ces pignons verticaux montent à
+  y + 0,17 : sous un monument plus étroit que son plateau, passe `y: -0.26` pour qu'ils restent sous le plateau.
 - Bas niveau : `gearShape`, `plate(shape, depth, { S })` (extrusion couchée dans XZ, UV centrés), `screwHead`,
   `circlePath`.
 
@@ -107,10 +123,18 @@ mouvement pour cette image.
 
   `reliefMap` renvoie `{ mesh, heightAt, landAt, waterAt, forestAt, inHole, size }`. Ajoute `map.mesh` au monde.
 - `mapFrame([MW, MH])` : un cadre de noyer avec un filet de laiton, et la table.
-- `scatterTowns(map, [{ x, z, r, n, rMin }], { avoid, plaster, tiles, scale, seedN })` : des maisons et des clochers
-  instanciés, posés sur le relief.
-- `scatterTrees(map, { avoid, density, greens, tries })` : cyprès, pins et chênes placés selon `forest`.
-- `cityWall(map, points, { h, t, towerEvery, color, avoid })` : une enceinte à tours.
+- `scatterTowns(map, [{ x, z, r, n, rMin, church, ry }], { avoid, plaster, tiles, roof, scale, maxSlope, tall, seedN })` :
+  maisons à fenêtres et volets, toits à deux pans ou en croupe, cheminées, tours (proportion `tall`), et une église à
+  campanile par bourg (n ≥ 30, sauf `church: false`). Chaque maison descend au point bas de son emprise. `ry` aligne
+  les maisons d'un bourg (une rue : une suite de petits bourgs le long d'une polyligne) ; `roof` remplace les tuiles
+  (`slateRoofMat()`).
+- `scatterTrees(map, { avoid, density, greens, tries, scale })` : cyprès, pins et chênes placés selon `forest`.
+- `cityWall(map, points, { h, t, towerEvery, color, mat, closed, towerR, merlon, avoid })` : courtines biseautées et
+  crénelées, tours rondes à couronne en encorbellement ; `closed: false` pour un front ouvert.
+- **Une « carte » pour un monument** : ces trois fonctions n'utilisent de `map` que `size`, `heightAt`, `inHole`,
+  `landAt`, `waterAt` et `forestAt`. Un objet qui les fournit pour un rocher, une colline ou un îlot (coordonnées
+  locales au groupe du monument) y pose un village, un bois ou des remparts ; ajoute le groupe obtenu au plateau qui
+  monte. L'audit ne contrôle ces groupes imbriqués que par leur unité (voir `lieux/mont-saint-michel`).
 - Un `avoid(x, z)` qui exclut les puits (`map.inHole(x, z, pad)`) et les engrenages évite que les maisons traversent
   la mécanique.
 
@@ -118,7 +142,10 @@ mouvement pour cette image.
 
 - `mesh(geo, mat, parent, { x, y, z, ry })` : un maillage avec ses ombres, ajouté à `parent`. `lathe(points, seg)` :
   un profil `[[r, y], …]` en révolution.
-- `stoneBox(w, h, d, unit)`, posé sur y = 0, et `stoneCylinder(r, h, { unit, thetaStart, thetaLength, rTop })` : leurs
+- **Biseaux** : `bevelBox(w, h, d, { r, unit })`, un pavé centré aux arêtes arrondies (r = 4 mm par défaut ; `unit` donne
+  des UV métriques) ; `bevelCylinder(r, h, { b, seg, rTop })`, un disque ou tambour chanfreiné posé sur y = 0. **Ils
+  remplacent `BoxGeometry` et `CylinderGeometry` pour tout objet visible.**
+- `stoneBox(w, h, d, unit)` (biseauté), posé sur y = 0, et `stoneCylinder(r, h, { unit, thetaStart, thetaLength, rTop })` : leurs
   UV suivent les dimensions réelles, donc la taille des pierres est constante. `uvScale(geo, su, sv)`.
 - `columnGeo(r, h)` : base, fût galbé et chapiteau. `archGeo(c, rise, thick, { pointed })` renvoie `{ g, H }`.
   `corniceGeo(rIn, rOut, h)`.
@@ -140,6 +167,12 @@ mouvement pour cette image.
   `holes` et son `well`, et descend d'au moins sa hauteur plus 0,3 (`SINK`).
 - Un **métal plat vu de dessus** reflète le plafond de l'atelier : donne-lui du relief (biseaux, vis, gravure) pour
   qu'il accroche la lumière.
+- **Un plan d'eau mobile** (marée, crue, écluse) : une seule nappe (`ShapeGeometry` percée autour des puits, au rayon
+  r + 0,115) qui monte et descend sur un estran en pente douce, avec `userData.ancre` et `libre`. Son niveau haut doit
+  rester sous la terre ferme et au-dessus de l'estran d'au moins 6 mm, sinon les deux surfaces se battent
+  (z-fighting). Les bateaux en dépendent : `y = max(fond, eau)`, gîte quand ils sont échoués.
+- **Le brossage suit l'axe u des UV** (le x local d'un `bevelBox`) : modèle une barre selon x, puis tourne-la
+  (`ry`). Une barre brossée en travers étire son reflet sur toute sa longueur, en une ligne blanche.
 - **Les ombres ne couvrent que ±7,5 unités** autour de `target` (soleil) : garde l'action dans cette zone, ou déplace
   `target` avec la caméra.
 - **Budget des cibles de rendu en WebGPU** : 8 octets par cible (même RGBA8), 32 au plus par défaut, soit 4 cibles.
@@ -150,3 +183,16 @@ mouvement pour cette image.
   Metal ou sur un PC avec GPU, le lecteur utilise WebGPU.
 - Un **texte gravé** passe par la police `"Liberation Serif"` ; sur Mac, la police de repli est Times. Écris les
   inscriptions en capitales latines (V pour U) pour le style lapidaire.
+
+## Contrôles (`controle.js`, via `outils/capture.mjs audit | zcheck`)
+
+- Chaque enfant direct de `world` est une **unité**, à nommer (`.name`). Les unités ne doivent pas s'interpénétrer.
+  Au sein d'une unité, les pièces peuvent se loger les unes dans les autres.
+- Les drapeaux `userData` :
+  - `ancre` : planté dans le sol ou l'eau, contact voulu (ponts, bateaux, puits) ;
+  - `libre` : volant, exempté du contrôle des flottants ;
+  - `solide` : contrôlé aussi contre sa propre unité ;
+  - `porte` : porté par une autre instance, comme un toit sur une maison ;
+  - `scatter` et `decor` : posés par le moteur sur les villes, arbres et remparts, et sur le cadre.
+- `window.audit([t…])` et `window.setNear(n)` sont exposés par `run()`. `audit(t)` et `summarize()` s'importent aussi
+  depuis `'cartes'`.

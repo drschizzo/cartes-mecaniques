@@ -1,8 +1,12 @@
 // Mécanique : engrenages à développante, chaînes cinématiques exactes, diaphragmes, trappes, puits, crémaillères,
 // laiton gravé. Tout mouvement mécanique dérive d'un angle moteur : les dents s'engrènent vraiment.
 import * as THREE from 'three/webgpu';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+const rbox = (w, h, d, r = 0.004) => new RoundedBoxGeometry(w, h, d, 2, Math.min(r, Math.min(w, h, d) * 0.45));
 import { clamp, lerp, smooth } from './temps.js';
-import { metalMaps, steel, bluedSteel, oldBrass, canvas, canvasTex } from './matieres.js';
+import { metalMaps, metalMat, steel, bluedSteel, oldBrass, brass, gilt, canvas, canvasTex } from './matieres.js';
+
+let _ruby; const RUBY = () => _ruby ||= new THREE.MeshPhysicalMaterial({ color: '#9a0f22', roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05, specularIntensity: 1, sheen: 0 });
 
 const V2 = (x, y) => new THREE.Vector2(x, y);
 export function circlePath(r, n = 48, cx = 0, cy = 0) { const p = new THREE.Path(); for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2; i ? p.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a)) : p.moveTo(cx + r, cy); } return p; }
@@ -66,8 +70,11 @@ export function gear({ N, m, thick = 0.04, hole, spokes = 5, mat, hubMat, axle =
     const hub = new THREE.Mesh(new THREE.LatheGeometry([[0, thick + 0.02], [hr * 0.5, thick + 0.02], [hr * 0.85, thick + 0.018], [hr, thick + 0.012], [hr, 0], [0, 0]].map(p => V2(...p)), 40), hm);
     hub.castShadow = true; g.add(hub);
     for (let i = 0; i < 3; i++) { const a = i * 2 * Math.PI / 3, rr = hr * 0.62, s = screwHead(hr * 0.22, hm); s.position.set(rr * Math.cos(a), thick + 0.02, -rr * Math.sin(a)); s.rotation.y = a * 1.7; g.add(s); }
+    // pierre de rubis sertie au centre (chaton)
+    const ch = new THREE.Mesh(new THREE.CylinderGeometry(hr * 0.32, hr * 0.36, 0.004, 24), gilt()); ch.position.y = thick + 0.022; g.add(ch);
+    const jw = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), RUBY()); jw.position.y = thick + 0.024; g.add(jw);
   }
-  g.userData = { N, m, rp, ra, thick };
+  g.userData = { N, m, rp, ra, thick }; g.name = `roue N${N}`;
   return g;
 }
 
@@ -156,7 +163,7 @@ export function crownGear({ N = 80, m = 0.0265, rIn, thick = 0.045, mat, screws 
   const sh = gearShape({ N, m, hole: rIn }), g = new THREE.Group();
   const w = new THREE.Mesh(plate(sh.shape, thick, { S, bevel: 0.004 }), mat); w.castShadow = w.receiveShadow = true; g.add(w);
   for (let i = 0; i < screws; i++) { const a = i * 2 * Math.PI / screws, s = screwHead(0.011, steel()); s.position.set((rIn + 0.025) * Math.cos(a), thick + 0.008, -(rIn + 0.025) * Math.sin(a)); s.rotation.y = a * 3.1; g.add(s); }
-  g.userData = { N, m, rp: sh.rp, ra: sh.ra, thick };
+  g.userData = { N, m, rp: sh.rp, ra: sh.ra, thick, rIn }; g.name = `couronne N${N}`;
   return g;
 }
 
@@ -174,7 +181,7 @@ export function iris({ r, n = 6, mat, thick = 0.016, y = -0.004 }) {
     const h = new THREE.Group(); h.add(m); h.position.y = y - thick - (i % 2 ? 0 : thick * 1.1); h.userData.dir = mid; group.add(h); blades.push(h);
   }
   group.userData.set = k => blades.forEach(h => { const d = (r + 0.1) * k, a = h.userData.dir; h.position.x = d * Math.cos(a); h.position.z = -d * Math.sin(a); });
-  group.userData.set(0);
+  group.userData.set(0); group.name = 'diaphragme';
   return group;
 }
 
@@ -182,37 +189,64 @@ export function iris({ r, n = 6, mat, thick = 0.016, y = -0.004 }) {
 export function slidingDoors({ w, d, mat, thick = 0.016, y = -0.004 }) {
   const group = new THREE.Group(), leaves = [];
   for (const s of [-1, 1]) {
-    const geo = new THREE.BoxGeometry(w / 2 + 0.04, thick, d + 0.08); geo.translate(s * (w / 4 + 0.02), 0, 0);
-    const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; m.position.y = y - thick / 2 - (s > 0 ? thick * 1.1 : 0);
+    // deux vantaux au même niveau, joint de 1 mm : une marche entre eux ferait une arête verticale qui prend le soleil
+    // sur toute la longueur (ligne blanche parasite)
+    const geo = rbox(w / 2 + 0.04 - 0.0005, thick, d + 0.08, 0.005); geo.translate(s * (w / 4 + 0.02 + 0.00025), 0, 0);
+    const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; m.position.y = y - thick / 2;
     group.add(m); leaves.push([m, s]);
   }
-  group.userData.set = k => leaves.forEach(([m, s]) => { m.position.x = s * (w / 2 + 0.08) * k; });
+  group.userData.set = k => leaves.forEach(([m, s]) => { m.position.x = s * (w / 2 + 0.08) * k; }); group.name = 'trappe';
   return group;
 }
 
+/**
+ * rideau : un seul vantail (plaque gravée, sans joint ni marche) qui coulisse sous la carte, comme un obturateur.
+ * Il glisse selon le x local : tourne le groupe (rotation.y) pour choisir la direction. Le vantail fait w × d ; il
+ * recule de `travel` (par défaut w + 0,04). La carte doit rester au niveau 0 sur toute sa course : c'est le mécanisme
+ * à choisir quand le terrain autour du puits est plus bas d'un côté (une grève, un plan d'eau), là où les lames d'un
+ * diaphragme dépasseraient. .userData.set(k) : 0 fermé, 1 ouvert.
+ */
+export function shutter({ r, w, d, mat, thick = 0.012, y = -0.004, S, travel, railMat = steel({ kind: 'linear' }) }) {
+  // r : puits rond. La plaque est en D (arrondie à l'arrière, droite à l'avant) : ses coins ne débordent pas de la
+  // couronne plate autour du puits quand elle est fermée. Sinon w × d (puits rectangulaire).
+  const R0 = r ? r + 0.05 : 0; w = r ? 2 * R0 : w; d = r ? 2 * R0 : d; S = S ?? Math.max(w, d) / 2; travel = travel ?? w + 0.04;
+  const g = new THREE.Group(), sh = new THREE.Shape();
+  if (r) { sh.moveTo(0, -R0); sh.lineTo(R0, -R0); sh.lineTo(R0, R0); sh.lineTo(0, R0); sh.absarc(0, 0, R0, Math.PI / 2, 3 * Math.PI / 2, false); }
+  else [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].forEach(([x, z], i) => i ? sh.lineTo(x, z) : sh.moveTo(x, z));
+  const leaf = new THREE.Mesh(plate(sh, thick, { bevel: 0.002, S, curve: 64 }), mat); leaf.castShadow = leaf.receiveShadow = true;
+  const y0 = y - thick - 0.004; leaf.position.y = y0; g.add(leaf);
+  // deux glissières d'acier sous les bords de la plaque, sur toute la course (cachées sous la carte)
+  for (const s of [-1, 1]) { const rail = new THREE.Mesh(rbox(travel + w, 0.008, 0.02, 0.003), railMat); rail.position.set(travel / 2, y0 - 0.004, s * (d / 2 - 0.03)); g.add(rail); }
+  g.userData.set = k => { leaf.position.x = travel * k; }; g.name = 'rideau';
+  return g;
+}
+
 /** puits cylindrique ou rectangulaire sous une ouverture de la carte : parois d'acier bleui, fond */
-export function well({ r, w, d, depth = 3.8, mat = bluedSteel({ kind: 'linear', side: THREE.DoubleSide }) }) {
+// acier sombre et mat, peu de reflets d'environnement : le fond d'un puits doit rester dans l'ombre
+const wellMat = () => metalMat({ color: '#2c3038', tarnish: '#14161a', amount: 0.7, kind: 'linear', anisotropy: 0.15, side: THREE.DoubleSide, envMapIntensity: 0.25 });
+export function well({ r, w, d, depth = 3.8, mat = wellMat() }) {
   const g = new THREE.Group();
   if (r) {
-    const wall = new THREE.Mesh(new THREE.CylinderGeometry(r, r, depth, 96, 1, true), mat); wall.position.y = -depth / 2; wall.receiveShadow = true; g.add(wall);
+    // la paroi s'arrête sous la fente des lames du diaphragme (y < −0,045)
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(r, r, depth - 0.045, 96, 1, true), mat); wall.position.y = -depth / 2 - 0.0225; wall.receiveShadow = true; g.add(wall);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(r, 64), mat); floor.rotation.x = -Math.PI / 2; floor.position.y = -depth; g.add(floor);
   } else {
     const geo = new THREE.BoxGeometry(w, depth, d), top = geo.groups[2], idx = Array.from(geo.index.array);
     idx.splice(top.start, top.count); geo.setIndex(idx); geo.clearGroups();          // sans couvercle (face +y retirée de l'index)
     const box = new THREE.Mesh(geo, mat); box.position.y = -depth / 2; box.receiveShadow = true; g.add(box);
   }
-  return g;
+  g.name = 'puits'; g.userData.ancre = true; return g;
 }
 
 /** crémaillères verticales le long d'un puits rond (angles), dents instanciées */
 export function racks({ r, depth = 3.8, angles, m = 0.0265 }) {
   const g = new THREE.Group(), n = Math.floor(depth / (Math.PI * m)), mat = steel({ kind: 'linear' });
-  const teeth = new THREE.InstancedMesh(new THREE.BoxGeometry(0.03, m * 1.1, 0.07), mat, n * angles.length), M = new THREE.Matrix4(); let k = 0;
+  const teeth = new THREE.InstancedMesh(rbox(0.03, m * 1.1, 0.07, 0.004), mat, n * angles.length), M = new THREE.Matrix4(); let k = 0;
   for (const a of angles) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.05, depth, 0.09), mat); b.position.set((r - 0.01) * Math.cos(a), -depth / 2, -(r - 0.01) * Math.sin(a)); b.rotation.y = a; b.castShadow = true; g.add(b);
-    for (let i = 0; i < n; i++) { M.makeRotationY(a); M.setPosition((r - 0.045) * Math.cos(a), -depth + (i + 0.5) * Math.PI * m, -(r - 0.045) * Math.sin(a)); teeth.setMatrixAt(k++, M); }
+    const b = new THREE.Mesh(rbox(0.05, depth, 0.09, 0.006), mat); b.position.set((r - 0.01) * Math.cos(a), -depth / 2 - 0.05, -(r - 0.01) * Math.sin(a)); b.rotation.y = a; b.castShadow = true; g.add(b);
+    for (let i = 0; i < n; i++) { M.makeRotationY(a); M.setPosition((r - 0.045) * Math.cos(a), -depth - 0.05 + (i + 0.5) * Math.PI * m, -(r - 0.045) * Math.sin(a)); teeth.setMatrixAt(k++, M); }
   }
-  teeth.castShadow = true; g.add(teeth); return g;
+  teeth.castShadow = true; g.add(teeth); g.name = 'crémaillères'; return g;
 }
 /** pignons du plateau qui roulent sur les crémaillères ; set(dy) : déplacement vertical du plateau → rotation */
 export function rackPinions({ r, angles, m = 0.0265, parent, y = -0.1 }) {
@@ -220,8 +254,69 @@ export function rackPinions({ r, angles, m = 0.0265, parent, y = -0.1 }) {
     const holder = new THREE.Group(); holder.rotation.y = a; holder.position.y = y; parent.add(holder);
     const axis = new THREE.Group(); axis.position.x = r - 0.08 - rp; axis.rotation.x = Math.PI / 2; holder.add(axis);
     const p = gear({ N: 12, m, thick: 0.06, mat: steel(), axle: false }); p.position.y = -0.03; axis.add(p);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(r * 0.6, 0.05, 0.05), bluedSteel()); arm.position.set(r * 0.55, 0.05, 0); arm.castShadow = true; holder.add(arm);
+    const arm = new THREE.Mesh(rbox(r * 0.6, 0.05, 0.05, 0.008), bluedSteel()); arm.position.set(r * 0.55, 0.05, 0); arm.castShadow = true; holder.add(arm);
     return p;
   });
   return { set: dy => list.forEach(p => { p.rotation.y = dy / rp; }) };
+}
+
+/**
+ * Régulateur à boules (Watt) : axe vertical, deux bras articulés et leurs boules, manchon coulissant.
+ * set(angle, k) : rotation de l'axe et écartement des bras (0 au repos, 1 grande vitesse). Posé sur y = 0, hauteur h.
+ */
+export function governor({ h = 0.24, mat = brass(), steelMat = steel(), ball = gilt() } = {}) {
+  const g = new THREE.Group(), spin = new THREE.Group(); g.add(spin); g.name = 'régulateur';
+  const m = (geo, mt, p = spin) => { const o = new THREE.Mesh(geo, mt); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
+  const base = m(new THREE.CylinderGeometry(0.035, 0.045, 0.02, 32), mat, g); base.position.y = 0.01;
+  m(new THREE.CylinderGeometry(0.005, 0.005, h, 12), steelMat).position.y = h / 2 + 0.02;
+  m(new THREE.SphereGeometry(0.009, 16, 8), mat).position.y = h + 0.02;
+  const L = h * 0.42, top = h + 0.005, arms = [], sleeve = m(new THREE.CylinderGeometry(0.011, 0.011, 0.025, 16), mat);
+  for (const s of [-1, 1]) {
+    const piv = new THREE.Group(); piv.position.set(s * 0.008, top, 0); spin.add(piv);
+    const arm = m(new THREE.CylinderGeometry(0.0025, 0.0025, L, 8), steelMat, piv); arm.position.y = -L / 2;
+    const b = m(new THREE.SphereGeometry(0.02, 20, 12), ball, piv); b.position.y = -L;
+    const link = new THREE.Group(); spin.add(link); const lk = m(new THREE.CylinderGeometry(0.002, 0.002, L * 0.55, 6), steelMat, link);
+    arms.push({ piv, s, link, lk });
+  }
+  g.userData.set = (angle, k) => {
+    spin.rotation.y = angle; const a = 0.25 + 0.75 * clamp(k), l = L * 0.55;   // a : angle des bras avec l'axe
+    let ys = top;
+    for (const { piv, s, link, lk } of arms) {
+      piv.rotation.z = s * a;                                                    // le bras s'écarte vers son côté
+      const mx = s * (0.008 + Math.sin(a) * L * 0.5), my = top - Math.cos(a) * L * 0.5, px = s * 0.011;
+      ys = my - Math.sqrt(Math.max(1e-6, l * l - (mx - px) ** 2));               // le manchon suit les biellettes
+      const vx = mx - px, vy = my - ys;
+      link.position.set((mx + px) / 2, (my + ys) / 2, 0); lk.rotation.z = Math.atan2(-vx, vy);
+    }
+    sleeve.position.y = ys;
+  };
+  g.userData.set(0, 0);
+  return g;
+}
+
+/**
+ * Balancier spiral sous un pont d'acier vissé (le cœur d'une montre) : la roue oscille autour de son axe.
+ * set(phase) : phase 0..1 d'une oscillation complète. Posé sur y = 0.
+ */
+export function balance({ r = 0.12, mat = gilt(), bridgeMat = steel({ kind: 'linear' }), spring = steel() } = {}) {
+  const g = new THREE.Group(); g.name = 'balancier';
+  const m = (geo, mt, p = g) => { const o = new THREE.Mesh(geo, mt); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
+  const wheel = new THREE.Group(); wheel.position.y = 0.035; g.add(wheel);
+  const rim = m(new THREE.TorusGeometry(r, 0.006, 10, 96), mat, wheel); rim.rotation.x = Math.PI / 2;
+  for (let i = 0; i < 3; i++) { const sp = m(new THREE.BoxGeometry(r * 2, 0.004, 0.007), mat, wheel); sp.rotation.y = i * Math.PI / 3; }
+  for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, sc = m(new THREE.CylinderGeometry(0.004, 0.004, 0.008, 10), mat, wheel); sc.position.set((r + 0.007) * Math.cos(a), 0, (r + 0.007) * Math.sin(a)); sc.rotation.z = Math.PI / 2; sc.rotation.y = -a; }
+  // spiral : courbe plate d'Archimède
+  const pts = []; for (let i = 0; i <= 400; i++) { const a = i / 400 * Math.PI * 2 * 9, rr = 0.008 + (r * 0.55) * i / 400; pts.push(new THREE.Vector3(rr * Math.cos(a), 0.01, rr * Math.sin(a))); }
+  m(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 800, 0.0012, 5), spring, wheel);
+  m(new THREE.CylinderGeometry(0.004, 0.004, 0.064, 16), steel(), wheel).position.y = -0.003;   // l'axe s'arrête au socle
+  // pont : barre coudée vissée de part et d'autre, chaton et rubis au-dessus de l'axe
+  const L = r * 2 + 0.16, bar = m(rbox(L, 0.012, 0.045, 0.004), bridgeMat); bar.position.y = 0.068;
+  for (const s of [-1, 1]) {
+    const foot = m(rbox(0.045, 0.068, 0.045, 0.006), bridgeMat); foot.position.set(s * (L / 2 - 0.0225), 0.034, 0);
+    const sh = screwHead(0.009, steel()); sh.position.set(s * (L / 2 - 0.0225), 0.074, 0); g.add(sh);
+  }
+  m(new THREE.CylinderGeometry(0.012, 0.012, 0.006, 24), gilt()).position.y = 0.077;
+  m(new THREE.SphereGeometry(0.006, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), RUBY()).position.y = 0.08;
+  g.userData.set = phase => { wheel.rotation.y = Math.sin(phase * Math.PI * 2) * 2.4; };
+  return g;
 }

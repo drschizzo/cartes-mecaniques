@@ -21,7 +21,7 @@ import {
   brass, oldBrass, copper, steel, bluedSteel, marbleMat, feltMat, tileRoofMat, glowMat,
   gear, GearTrain, crownGear, iris, slidingDoors, well, racks, rackPinions, engravedBrass, engrave,
   reliefMap, mapFrame, scatterTowns, scatterTrees,
-  lathe, mesh, corniceGeo, RingColonnade, LineArcade, gableRoofGeo, instances, stoneBox, stoneCylinder,
+  lathe, mesh, bevelBox, bevelCylinder, corniceGeo, RingColonnade, LineArcade, gableRoofGeo, instances, stoneBox, stoneCylinder,
 } from 'cartes';
 
 const D = 30;
@@ -46,7 +46,7 @@ const mainArt = art((g, K) => {
   engrave.circleText(g, K, 0.7, ' __DEVISE__ ·');
   engrave.rose(g, K, 0.58);
 });
-const crown = train.add(crownGear({ N: 72, m: MOD, rIn: MAIN.r - 0.06, mat: mainArt }), { x: MAIN.x, y: 0.003, z: MAIN.z });
+const crown = train.add(crownGear({ N: 72, m: MOD, rIn: MAIN.r - 0.05, mat: mainArt }), { x: MAIN.x, y: 0.003, z: MAIN.z });
 const gA = train.addMeshed(gear({ N: 24, m: MOD, mat: brass(), hubMat: steel() }), crown, 40 * Math.PI / 180, 0.003);
 const gB = train.addMeshed(gear({ N: 14, m: MOD, thick: 0.035, mat: steel(), hubMat: bluedSteel() }), gA, 90 * Math.PI / 180, 0.003);
 const gC = train.addMeshed(gear({ N: 36, m: MOD, spokes: 6, mat: copper(), hubMat: steel() }), crown, -30 * Math.PI / 180, 0.003);
@@ -92,14 +92,14 @@ scatterTrees(map, { avoid: busy });
 const mainIris = iris({ r: MAIN.r, mat: mainArt }); world.add(mainIris);
 const TRACKS = [Math.PI / 2, Math.PI / 2 + 2.094, Math.PI / 2 + 4.189];
 world.add(well({ r: MAIN.r, depth: 3.2 }), racks({ r: MAIN.r, depth: 3.2, angles: TRACKS }));
-const doors = slidingDoors({ w: SECOND.w, d: SECOND.d, mat: oldBrass({ kind: 'linear', anisotropy: 0.5 }) }); doors.position.set(SECOND.x, 0, SECOND.z); world.add(doors);
+const doors = slidingDoors({ w: SECOND.w, d: SECOND.d, mat: oldBrass({ kind: 'linear', anisotropy: 0.3, matte: 0.45 }) }); doors.position.set(SECOND.x, 0, SECOND.z); world.add(doors);
 { const w = well({ w: SECOND.w, d: SECOND.d, depth: 1.4 }); w.position.set(SECOND.x, 0, SECOND.z); world.add(w); }
 
 // ═══════════════════════════════ LE MONUMENT PRINCIPAL ═══════════════════════════════
 // une tour ronde à trois étages de galeries, une lanterne allumée
 const R = 0.36, lift = new THREE.Group(); world.add(lift);
-mesh(new THREE.CylinderGeometry(MAIN.r - 0.015, MAIN.r - 0.015, 0.06, 96), oldBrass(), lift, { y: -0.03 });
-mesh(new THREE.CylinderGeometry(MAIN.r - 0.06, MAIN.r - 0.06, 0.008, 96), feltMat('#4a6430'), lift, { y: 0.004 });
+mesh(bevelCylinder(MAIN.r - 0.07, 0.06, { seg: 96 }), oldBrass(), lift, { y: -0.06 });
+mesh(bevelCylinder(MAIN.r - 0.1, 0.008, { seg: 96 }), feltMat('#4a6430'), lift, { y: 0 });
 const pinions = rackPinions({ r: MAIN.r, angles: TRACKS, parent: lift });
 let y = 0.008;
 mesh(lathe([[0, 0.06], [R * 1.15, 0.06], [R * 1.15, 0.03], [R * 1.22, 0.03], [R * 1.22, 0], [0, 0]]), stone, lift, { y }); y += 0.06;
@@ -120,12 +120,12 @@ const SINK = y + 0.3;
 // ═══════════════════════════════ LE SECOND BÂTIMENT ═══════════════════════════════
 const lift2 = new THREE.Group(); lift2.position.set(SECOND.x, 0, SECOND.z); world.add(lift2);
 const BW = SECOND.w * 0.82, BD = SECOND.d * 0.6, BH = 0.34;
-mesh(new THREE.BoxGeometry(SECOND.w - 0.02, 0.05, SECOND.d - 0.02), oldBrass(), lift2, { y: -0.025 });
+mesh(bevelBox(SECOND.w - 0.02, 0.05, SECOND.d - 0.02), oldBrass(), lift2, { y: -0.025 });
 mesh(stoneBox(BW, BH, BD, 0.5), stoneWall, lift2);
 const arcade = new LineArcade({ parent: lift2, z0: BD / 2 + 0.03, length: BW, n: 9, h: BH * 0.75, mat: stone });
 const roof = new THREE.Group(); roof.position.y = BH; lift2.add(roof);
 mesh(gableRoofGeo(BW + 0.04, BD + 0.06, 0.18), tiles, roof);
-instances(new THREE.BoxGeometry(0.05, 0.12, 0.05), stone, [[-BW / 3, 0.1, 0], [BW / 3, 0.1, 0]], roof);
+instances(bevelBox(0.05, 0.12, 0.05), stone, [[-BW / 3, 0.1, 0], [BW / 3, 0.1, 0]], roof);
 const SINK2 = BH + 0.3;
 
 // ═══════════════════════════════ ANIMATION ═══════════════════════════════

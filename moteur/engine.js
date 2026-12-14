@@ -9,5 +9,6 @@ export * from './mecanique.js';
 export * from './carte.js';
 export * from './architecture.js';
 export * from './rendu.js';
+export { audit, summarize } from './controle.js';
 export { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 export const VERSION = '0.2.0';

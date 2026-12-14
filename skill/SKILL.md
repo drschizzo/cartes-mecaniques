@@ -43,8 +43,10 @@ simplement le dossier courant.
   skill/                  cette skill : SKILL.md, references/, template/
 ```
 
-**La scène de référence** est `lieux/tour-de-pise/scene.js` : la place des Miracles, avec la tour, le baptistère et la
-cathédrale. Lis-la avant d'écrire une nouvelle scène ; elle montre chaque technique dans un vrai contexte.
+**Les scènes de référence** : `lieux/tour-de-pise/scene.js` (la place des Miracles : tour, baptistère, cathédrale,
+Camposanto ; bâtiments déployables, trappes, ville et fleuve) et `lieux/mont-saint-michel/scene.js` (un rocher habité
+qui sort de la grève : relief de monument, village sur une rue, rideau, marée, bateaux échoués). Lis celle qui ressemble
+le plus à ton lieu avant d'écrire une nouvelle scène ; elles montrent chaque technique dans un vrai contexte.
 
 À lire selon le besoin :
 
@@ -116,20 +118,53 @@ chaque étape :
    `architecture.js`.
 5. **Animation**, puis **lumière et caméra**.
 
-### 5. Se relire en images
+### 5. Contrôler, puis se relire en images
+
+**D'abord les contrôles automatiques**, à relancer après chaque modification de géométrie ou d'animation :
+
+```bash
+node outils/capture.mjs audit <nom> --n 16                     # géométrie sur 16 instants de la boucle
+node outils/capture.mjs zcheck <nom> --debug raw --n 8         # z-fighting (images zcheck-*.png, zones en rouge)
+```
+
+- **`audit`** signale :
+  - les engrenages qui se chevauchent, passent au-dessus d'une ouverture ou s'enfoncent dans le relief ;
+  - les objets qui flottent (rien à leur base, ni pièce de leur unité qui les touche) ;
+  - ce qui traverse la carte hors d'une ouverture ;
+  - les interpénétrations entre unités (deux monuments, un monument et une roue, une roue et un cadre…) ;
+  - les maisons, arbres et remparts posés sur la mécanique ou dans une ouverture.
+
+  Chaque défaut est donné avec son nom, sa position et ses instants. Il faut **nommer** les enfants directs de
+  `world` (`obj.name = 'tour'`) pour que le rapport se lise. Le code de sortie est 1 s'il reste une erreur.
+- **`zcheck`** rend deux fois l'image brute avec un plan proche légèrement différent. Les pixels ne bougent pas, seul
+  l'arrondi de la profondeur change : ce qui change est un conflit de profondeur. Au-delà de 0,02 % des pixels, il y a
+  un défaut : regarde où sont les zones rouges.
+
+Un défaut signalé se corrige dans la scène, jamais en désactivant le contrôle. Les exemptions, à utiliser
+seulement quand le contact est voulu :
+- `userData.ancre = true` : objet planté dans le sol ou l'eau (pont, bateau, puits) ;
+- `userData.libre = true` : objet volant (oiseau, nuage) ;
+- `userData.solide = true` : pièce à contrôler aussi contre le reste de sa propre unité.
+
+**Puis les images** :
 
 ```bash
 node outils/capture.mjs sheet <nom> --n 12 --w 640 --h 360            # planche contact sur toute la boucle
 node outils/capture.mjs stills <nom> --times 8,14.5 --w 1280 --h 720   # instants précis
 node outils/capture.mjs stills <nom> --times 10 --cam 2,1.2,3,0,0.6,0  # caméra fixe pour inspecter un détail
+node outils/capture.mjs stills <nom> --times 10 --debug coc            # carte du flou de profondeur (noir = net)
 ```
 
 Regarde **toujours** les images produites, avec l'outil de lecture d'images ; ne conclus jamais sans les avoir vues.
-Vérifie :
+Vérifie en particulier, **en gros plan** (`--cam`), chaque moment où quelque chose bouge :
 
-- **la géométrie** : rien ne flotte, rien ne traverse (sauf sous la carte), les toits sont dans le bon sens et les
-  arcatures sur leurs façades ;
+- **la géométrie** : rien ne flotte, rien ne traverse, même pendant les mouvements (un toit qui se rabat ne passe pas
+  dans une coupole, un bras qui sort ne traverse pas un mur), les toits sont dans le bon sens ;
 - **les engrenages** : les dents engrènent, sans recouvrement ni jour, et les roues ne passent pas sur un puits ;
+- **la netteté** : les plans larges sont nets d'un bout à l'autre ; seuls les gros plans ont un arrière-plan flou ;
+- **les arêtes** : elles accrochent la lumière (biseaux), et rien n'a l'air facetté ;
+- **les matières** : rien de plastique ni de miroir. Le laiton brille sans éblouir, et une ligne blanche continue est un
+  reflet parasite à traquer ;
 - **la ressemblance** : comparée aux photos du lieu, la silhouette se reconnaît en vignette ;
 - **le rythme** : chaque image de la planche montre quelque chose de différent, sans temps morts ;
 - **la boucle** : les images à t = 0 et t = D − 0,1 sont identiques ;
@@ -151,6 +186,33 @@ Metal : WebGPU natif). Termine en donnant :
 - la commande pour voir le lieu : `npm run serve -- <nom>`, puis http://localhost:8790/lieux/<nom>/ ;
 - ce qui est fidèle et ce qui est stylisé ;
 - les points qui restent faibles.
+
+## Règles de construction (ce qui trahit la maquette 3D)
+
+- **Biseauter tout ce qui a une arête** : `stoneBox` et `bevelBox` (arêtes arrondies de quelques millimètres),
+  `bevelCylinder` (plateaux, socles), les profils de `lathe` avec un petit chanfrein, `plate()` pour les pièces
+  découpées. Une arête vive à 90° ne prend jamais la lumière et fait « démo low poly ». N'utilise pas
+  `THREE.BoxGeometry` pour un objet visible.
+- **Pas de facettes** : pas de `flatShading`, assez de segments sur ce qui est rond (≥ 48 pour un tambour, ≥ 16 pour
+  une colonnette), un léger bruit sur les formes organiques (arbres, rochers).
+- **Jamais deux surfaces coplanaires** : décale d'au moins 1 mm (0,001), ou fais une seule pièce. Un feutre, un dallage
+  ou un tapis est un volume posé dessus (extrusion de 3 à 5 mm, découpée autour des ouvertures), pas un plan à
+  0,002 au-dessus de la carte.
+- **Tout repose sur quelque chose** : une maison descend jusqu'au point bas de son emprise (soubassement), une cloche
+  pend à un joug, une roue surélevée a son pilier ou son axe, une statue a son socle.
+- **Les mouvements ne traversent rien** : ce qui se déploie le fait dans le puits avant d'affleurer, ou par charnière
+  (toits, pans, volets), ou en se dressant (`scale.y` depuis sa base). Une pièce mobile qui sortirait d'un mur
+  traverse ce mur. Un toit qui se rabat s'arrête à la coupole : coupe-le en tronçons.
+- **Espace pour la mécanique** : un plateau de levage est plus petit que l'ouverture de sa couronne
+  (`rIn = r − 0,05`, plateau `r − 0,07`) et laisse passer les crémaillères. Les lames d'un diaphragme reculent sous la
+  carte jusqu'à 2 r autour du puits : ne mets rien d'autre dans cette zone, et garde-y le relief à niveau (au bord de
+  l'eau, prends un `shutter` qui part vers la terre, ou un banc à niveau autour du puits). Le vantail d'une trappe
+  ouverte ne doit pas atteindre une autre ouverture. Les chaînes d'engrenages passent loin des cadres de trappe.
+- **Le relief d'un monument naturel** (rocher, colline, île) se modèle comme une petite carte : relief polaire, teintes
+  par pente (herbe sur les replats, roche nue dans les pentes), blocs rocheux instanciés à bruit doux (pas de bruit
+  « ridged » sur un bloc : il crée des facettes), puis village, bois et remparts posés par les fonctions de la carte.
+- **Mise au point** : la profondeur de champ suit une lentille mince (`LOOK.bokeh`, `aperture`, ou `focus` par clé
+  de caméra). Mets la cible de la caméra sur le sujet : c'est là que se fait le point.
 
 ## Niveau d'exigence
 

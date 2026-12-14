@@ -27,29 +27,30 @@ import {
   THREE, setup, run, onUpdate, cameraPath, sunPath, look,
   lerp, smooth, ease, hold, spring, loopSpline, seed, fbm, ridged, segDist, polyDist,
   brass, oldBrass, copper, steel, bluedSteel, bronze, gilt, iron, marbleMat, woodMat, feltMat, tileRoofMat, leadRoofMat,
-  gear, GearTrain, crownGear, iris, slidingDoors, well, racks, rackPinions, engravedBrass, engrave,
+  gear, GearTrain, crownGear, circlePath, governor, balance, cyc, iris, slidingDoors, well, racks, rackPinions, engravedBrass, engrave,
   reliefMap, mapFrame, scatterTowns, scatterTrees, cityWall,
-  lathe, mesh, archGeo, corniceGeo, RingColonnade, LineArcade, gableRoofGeo, gableWallGeo, apseGeo, domeGeo, pinnacleGeo, instances, stoneBox, stoneCylinder, uvScale,
+  lathe, mesh, bevelBox, bevelCylinder, archGeo, corniceGeo, RingColonnade, LineArcade, gableRoofGeo, gableWallGeo, apseGeo, domeGeo, pinnacleGeo, instances, stoneBox, stoneCylinder, uvScale,
 } from 'cartes';
 
 const D = 42;
 const { world } = await setup({ duration: D });
 seed(1173);
 const MOD = 0.0265;
+const DECK = 0.0055;                                   // plan des engrenages : juste au-dessus du feutre de la place (0 → 0,005)
 
 // ═══════════════════════════════ MATIÈRES ═══════════════════════════════
 const marble = marbleMat({ repeat: [2, 1] });
 const marbleWall = marbleMat({ courses: 10, blocks: 26, joint: 0.12 });
 const marbleCore = marbleMat({ courses: 7, blocks: 18, joint: 0.12, color: '#ebe4d6', s: 1 });
-const striped = marbleMat({ courses: 16, blocks: 10, stripes: 16, joint: 0.1, s: 2 });             // bandes pisanes (unité 0,5)
+const striped = marbleMat({ courses: 16, blocks: 10, stripes: 16, band: '#9b958c', joint: 0.1, s: 2 });             // bandes pisanes (unité 0,5)
 const lead = leadRoofMat({ repeat: [5, 2] }), tiles = tileRoofMat({ repeat: [6, 3] });
 const dark = new THREE.MeshStandardMaterial({ color: '#1b140e', roughness: 0.9 });
 const art = (draw, S = 1.15) => { const m = engravedBrass({ S, draw }); m.userData.S = S; return m; };
 
 // ═══════════════════════════════ IMPLANTATION ═══════════════════════════════
 // nord = −z, est = +x. La tour au centre, la cathédrale à l'ouest, le baptistère au bout de l'axe.
-const TOWER = { x: 0, z: 0, r: 0.92 }, BAPT = { x: -5.95, z: 0, r: 0.66 }, DUOMO = { x: -3.1, z: 0, w: 2.95, d: 2.1 };
-const piazza = (x, z, pad = 0) => x > -7.0 - pad && x < 1.5 + pad && z > -2.2 - pad && z < 1.35 + pad;
+const TOWER = { x: 0, z: 0, r: 0.92 }, BAPT = { x: -6.3, z: 0, r: 0.66 }, DUOMO = { x: -3.4, z: 0, w: 2.95, d: 2.1 }, CAMPO = { x: -3.55, z: -2.8, w: 3.0, d: 0.95 };
+const piazza = (x, z, pad = 0) => x > -7.35 - pad && x < 1.5 + pad && z > -3.42 - pad && z < 1.35 + pad;
 
 // ═══════════════════════════════ ENGRENAGES ═══════════════════════════════
 const train = new GearTrain();
@@ -59,24 +60,24 @@ const towerArt = art((g, K) => {
   engrave.circleText(g, K, 0.695, ' CAMPANILE · DELLA · CATTEDRALE · DI · PISA · ANNO · DOMINI · MCLXXIII · AD · MCCCLXXII · OPVS · MIRABILE ·');
   engrave.rose(g, K, 0.58);
 });
-const crown = train.add(crownGear({ N: 80, m: MOD, rIn: 0.84, mat: towerArt }));
-const gA = train.addMeshed(gear({ N: 24, m: MOD, mat: brass(), hubMat: steel() }), crown, 58 * Math.PI / 180, 0.003);
-const gB = train.addMeshed(gear({ N: 14, m: MOD, thick: 0.035, mat: steel(), hubMat: bluedSteel() }), gA, 100 * Math.PI / 180, 0.003);
-const gC = train.addMeshed(gear({ N: 36, m: MOD, spokes: 6, mat: copper(), hubMat: steel() }), crown, -18 * Math.PI / 180, 0.003);
+const crown = train.add(crownGear({ N: 80, m: MOD, rIn: TOWER.r - 0.05, mat: towerArt }), { y: DECK });
+const gA = train.addMeshed(gear({ N: 24, m: MOD, mat: brass(), hubMat: steel() }), crown, 58 * Math.PI / 180, DECK);
+const gB = train.addMeshed(gear({ N: 14, m: MOD, thick: 0.035, mat: steel(), axle: false }), gA, 100 * Math.PI / 180, DECK);
+const gC = train.addMeshed(gear({ N: 36, m: MOD, spokes: 6, mat: copper(), hubMat: steel() }), crown, -18 * Math.PI / 180, DECK);
 const gD = gear({ N: 12, m: MOD, mat: bluedSteel(), axle: false }); train.addCoaxial(gD, gC, 0.045);
-const gE = train.addMeshed(gear({ N: 30, m: MOD, thick: 0.035, spokes: 5, mat: oldBrass(), hubMat: steel() }), gD, -62 * Math.PI / 180, 0.048);
-const gF = train.addMeshed(gear({ N: 20, m: MOD, mat: brass(), hubMat: bluedSteel() }), crown, 285 * Math.PI / 180, 0.003);
-const gG = train.addMeshed(gear({ N: 44, m: MOD, spokes: 6, mat: oldBrass(), hubMat: steel() }), gF, 320 * Math.PI / 180, 0.003);
+const gE = train.addMeshed(gear({ N: 30, m: MOD, thick: 0.035, spokes: 5, mat: oldBrass(), hubMat: steel() }), gD, -62 * Math.PI / 180, DECK + 0.045);
+const gF = train.addMeshed(gear({ N: 20, m: MOD, mat: brass(), hubMat: bluedSteel() }), crown, 285 * Math.PI / 180, DECK);
+const gG = train.addMeshed(gear({ N: 44, m: MOD, spokes: 6, mat: oldBrass(), hubMat: steel() }), gF, 320 * Math.PI / 180, DECK);
 // la chaîne court vers l'ouest au nord de la trappe, puis une roue intermédiaire calculée attaque la couronne du baptistère
 const mats = [oldBrass(), brass(), copper(), steel(), brass()];
-const chain1 = train.route(crown, -0.9, -1.66, { sizes: [26, 16, 24], mats });
-const chain2 = train.route(chain1.at(-1), -5.1, -1.66, { sizes: [28, 18, 32, 14, 24, 20], mats, maxGears: 14 });
+const chain1 = train.route(crown, -1.15, -1.58, { sizes: [18, 14, 16], mats });
+const chain2 = train.route(chain1.at(-1), -5.5, -1.58, { sizes: [18, 14, 16, 12, 18, 14], mats, maxGears: 20 });
 const baptArt = art((g, K) => {
   engrave.ring(g, K, 0.6, 4); engrave.ring(g, K, 0.58, 1.5); engrave.ring(g, K, 0.4, 2); engrave.ticks(g, K, 0.64, 120, 10, 5);
   engrave.circleText(g, K, 0.5, ' BAPTISTERIVM · SANCTI · IOHANNIS · MCLII · DEOTISALVI · MAGISTER ·', 0.05); engrave.rose(g, K, 0.38, 8);
 }, 0.85);
-const baptCrown = crownGear({ N: 58, m: MOD, rIn: 0.62, mat: baptArt, S: 0.85, screws: 18 });
-baptCrown.position.set(BAPT.x, 0.003, BAPT.z);
+const baptCrown = crownGear({ N: 58, m: MOD, rIn: BAPT.r - 0.05, mat: baptArt, S: 0.85, screws: 18 });
+baptCrown.position.set(BAPT.x, DECK, BAPT.z);
 const idler = train.link(chain2.at(-1), baptCrown, { mat: copper(), side: 'north' });
 const allGears = [crown, gA, gB, gC, gD, gE, gF, gG, ...chain1, ...chain2, idler, baptCrown];
 allGears.forEach(g => world.add(g));
@@ -87,13 +88,22 @@ const nearGear = (x, z, pad = 0.06) => allGears.some(g => Math.hypot(x - g.posit
 const MW = 24, MH = 16;
 const coastX = z => -9.3 + (fbm(3.1, z * 0.16 + 5, 4, 2) - 0.5) * 1.6 + 0.3 * Math.sin(z * 0.45 + 1);
 const ARNO = [[12.6, 3.0], [10, 2.2], [7.6, 2.9], [5.2, 2.0], [2.8, 2.6], [0.6, 2.3], [-1.6, 2.7], [-3.6, 2.2], [-5.8, 2.6], [-7.6, 2.3], [-10, 2.5]];
+const alongRiver = (P, k) => {                                      // point et direction à l'abscisse k (0..1) d'une polyligne
+  const L = []; let tot = 0; for (let i = 0; i < P.length - 1; i++) { const l = Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]); L.push(l); tot += l; }
+  let d = k * tot; for (let i = 0; i < L.length; i++) { if (d <= L[i] || i === L.length - 1) { const u = d / L[i]; return { x: lerp(P[i][0], P[i + 1][0], u), z: lerp(P[i][1], P[i + 1][1], u), a: Math.atan2(-(P[i + 1][1] - P[i][1]), P[i + 1][0] - P[i][0]) }; } d -= L[i]; }
+};
+// trois ponts dans la ville, loin de la mécanique, espacés
+const BRIDGES = [];
+for (const k of [0.36, 0.4, 0.44, 0.48, 0.52, 0.56, 0.6, 0.32]) { const p = alongRiver(ARNO, k); if (BRIDGES.length < 3 && !allGears.some(g => Math.hypot(p.x - g.position.x, p.z - g.position.z) < g.userData.ra + 0.35) && BRIDGES.every(q => Math.abs(q - k) > 0.05)) BRIDGES.push(k); }
+BRIDGES.sort();
+const nearBridge = (x, z, pad = 0.12) => BRIDGES.some(k => { const p = alongRiver(ARNO, k); return Math.hypot(x - p.x, z - p.z) < 0.17 + pad; });
 const SERCHIO = [[2.5, -8.5], [0.6, -6.6], [-1.8, -5.3], [-4.0, -4.4], [-6.4, -3.6], [-10, -3.3]];
 const ROADS = [[[1.5, -2.3], [4.5, -4.2], [6.6, -6.6], [8.5, -8]], [[-1, 4.5], [-3, 6.2], [-5.2, 7.3], [-7, 8]], [[5.6, 1.4], [9, 0.6], [12, 0.9]], [[-7.2, -1.6], [-8.4, -1.9]]];
-const WALLS = [[-7.2, -2.4], [1.9, -2.4], [4.6, -1.4], [5.7, 1.2], [5.3, 4.3], [1.4, 4.5], [-3.6, 4.1], [-7.2, 1.5]];
+const WALLS = [[-7.6, -3.56], [1.9, -3.56], [4.6, -1.4], [5.7, 1.2], [5.3, 4.3], [1.4, 4.5], [-3.6, 4.1], [-7.2, 1.5]];
 function insidePoly(P, x, z) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; }
 const terrain = (x, z) => {
   const dc = x - coastX(z), land = smooth((dc + 0.05) / 0.22);
-  const dPiazza = Math.max(Math.abs(x + 2.5) - 5.4, Math.abs(z - 0.9) - 3.8, 0), flat = smooth((dPiazza - 0.3) / 1.8);
+  const dPiazza = Math.max(Math.abs(x + 2.5) - 5.4, Math.abs(z - 0.6) - 4.2, 0), flat = smooth((dPiazza - 0.3) / 1.8);
   const edge = smooth(Math.min(MW / 2 - Math.abs(x), MH / 2 - Math.abs(z)) / 1.4);
   const mp = Math.exp(-(segDist(x, z, 4.4, -3.8, 9.4, -7.0) ** 2) / (2 * 1.2 ** 2));
   const ap = Math.exp(-(Math.hypot(x + 2.5, z + 9.6) ** 2) / (2 * 3.2 ** 2)) + Math.exp(-(Math.hypot(x - 10.8, z + 8.8) ** 2) / (2 * 2.2 ** 2)) * 0.8;
@@ -108,7 +118,7 @@ const terrain = (x, z) => {
   return { h, land, dc, water, forest };
 };
 const map = reliefMap({
-  size: [MW, MH], terrain, roads: ROADS, holes: [TOWER, BAPT, DUOMO],
+  size: [MW, MH], terrain, roads: ROADS, holes: [TOWER, BAPT, DUOMO, CAMPO],
   draw(ctx, A) {
     A.label('MARE LIGVSTICVM', -10.9, 0.2, 0.42, { rot: -Math.PI / 2, spacing: 0.45 });
     A.label('Pisa', 3.1, 3.55, 0.4); A.label('Piazza dei Miracoli', -3.1, 1.75, 0.17);
@@ -128,22 +138,28 @@ const TRACKS = [Math.PI / 2, Math.PI / 2 + 2.094, Math.PI / 2 + 4.189], BRACKS =
 world.add(well({ r: TOWER.r, depth: 3.8 }), racks({ r: TOWER.r, depth: 3.8, angles: TRACKS }));
 const baptIris = iris({ r: BAPT.r, mat: baptArt }); baptIris.position.set(BAPT.x, 0, BAPT.z); world.add(baptIris);
 { const w = well({ r: BAPT.r, depth: 2.4 }), rk = racks({ r: BAPT.r, depth: 2.4, angles: BRACKS }); w.position.set(BAPT.x, 0, BAPT.z); rk.position.copy(w.position); world.add(w, rk); }
-const doors = slidingDoors({ w: DUOMO.d, d: DUOMO.w, mat: oldBrass({ kind: 'linear', anisotropy: 0.5 }) }); doors.position.set(DUOMO.x, 0, DUOMO.z); doors.rotation.y = Math.PI / 2; world.add(doors);
+const doors = slidingDoors({ w: DUOMO.d, d: DUOMO.w, mat: oldBrass({ kind: 'linear', anisotropy: 0.3, matte: 0.45 }) }); doors.position.set(DUOMO.x, 0, DUOMO.z); doors.rotation.y = Math.PI / 2; world.add(doors);
 { const w = well({ w: DUOMO.w, d: DUOMO.d, depth: 1.6 }); w.position.set(DUOMO.x, 0, DUOMO.z); world.add(w); }
-{ // cadre de laiton riveté autour de la trappe
-  const fm = brass({ kind: 'linear', anisotropy: 0.6 }), t = 0.07;
-  for (const [w, d, x, z] of [[DUOMO.w + 2 * t, t, 0, -DUOMO.d / 2 - t / 2], [DUOMO.w + 2 * t, t, 0, DUOMO.d / 2 + t / 2], [t, DUOMO.d, -DUOMO.w / 2 - t / 2, 0], [t, DUOMO.d, DUOMO.w / 2 + t / 2, 0]])
-    mesh(new THREE.BoxGeometry(w, 0.03, d), fm, world, { x: DUOMO.x + x, y: 0.015, z: DUOMO.z + z });
-  const heads = []; for (let i = 0; i <= 24; i++) for (const s of [-1, 1]) heads.push([DUOMO.x - DUOMO.w / 2 + i * DUOMO.w / 24, 0.03, DUOMO.z + s * (DUOMO.d / 2 + 0.035)]);
-  for (let i = 1; i < 12; i++) for (const s of [-1, 1]) heads.push([DUOMO.x + s * (DUOMO.w / 2 + 0.035), 0.03, DUOMO.z - DUOMO.d / 2 + i * DUOMO.d / 12]);
-  instances(new THREE.SphereGeometry(0.009, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), steel(), heads, world);
+/** cadre de laiton riveté autour d'une trappe rectangulaire */
+function trapFrame(R) {
+  const g = new THREE.Group(); g.name = 'cadre de trappe'; world.add(g);
+  const fm = oldBrass({ kind: 'linear', anisotropy: 0.15, matte: 0.6 }), t = 0.07;
+  // chaque barre est brossée dans sa longueur (modelée selon x, puis tournée) : un brossage en travers étire le reflet
+  // sur toute la barre ; plate, car une haute tranche verticale renverrait elle aussi un reflet blanc
+  for (const [L, x, z, ry] of [[R.w + 2 * t, 0, -R.d / 2 - t / 2, 0], [R.w + 2 * t, 0, R.d / 2 + t / 2, 0], [R.d, -R.w / 2 - t / 2, 0, Math.PI / 2], [R.d, R.w / 2 + t / 2, 0, Math.PI / 2]])
+    mesh(bevelBox(L, 0.014, t, { r: 0.005, unit: 0.3 }), fm, g, { x: R.x + x, y: 0.007, z: R.z + z, ry });
+  const heads = [], nx = Math.round(R.w / 0.12), nz = Math.round(R.d / 0.17);
+  for (let i = 0; i <= nx; i++) for (const s of [-1, 1]) heads.push([R.x - R.w / 2 + i * R.w / nx, 0.013, R.z + s * (R.d / 2 + 0.035)]);
+  for (let i = 1; i < nz; i++) for (const s of [-1, 1]) heads.push([R.x + s * (R.w / 2 + 0.035), 0.013, R.z - R.d / 2 + i * R.d / nz]);
+  instances(new THREE.SphereGeometry(0.009, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), steel(), heads, g);
 }
+trapFrame(DUOMO); trapFrame(CAMPO);
 
 // ═══════════════════════════════ LA TOUR ═══════════════════════════════
 const Rt = 0.42;
-const towerLift = new THREE.Group(), towerTilt = new THREE.Group(); world.add(towerLift); towerLift.add(towerTilt);
-mesh(new THREE.CylinderGeometry(TOWER.r - 0.015, TOWER.r - 0.015, 0.06, 96), oldBrass(), towerLift, { y: -0.03 });
-mesh(new THREE.CylinderGeometry(TOWER.r - 0.06, TOWER.r - 0.06, 0.008, 96), feltMat('#4a6430'), towerLift, { y: 0.004 });
+const towerLift = new THREE.Group(), towerTilt = new THREE.Group(); world.add(towerLift); towerLift.add(towerTilt); towerLift.name = 'tour'; towerTilt.name = 'fût';
+mesh(bevelCylinder(TOWER.r - 0.07, 0.06, { seg: 96 }), oldBrass(), towerLift, { y: -0.06 });
+mesh(bevelCylinder(TOWER.r - 0.1, 0.008, { seg: 96 }), feltMat('#4a6430'), towerLift, { y: 0 });
 const towerPinions = rackPinions({ r: TOWER.r, angles: TRACKS, parent: towerLift });
 let y = 0.008;
 mesh(lathe([[0, 0.066], [Rt * 1.06, 0.066], [Rt * 1.06, 0.044], [Rt * 1.115, 0.044], [Rt * 1.115, 0.022], [Rt * 1.17, 0.022], [Rt * 1.17, 0], [0, 0]]), marble, towerTilt, { y });
@@ -159,9 +175,9 @@ for (let k = 0; k < 6; k++) {
   towerRings.push(new RingColonnade({ parent: towerTilt, y0: y, n: 30, rCol: Rt, colR: 0.0145, h: HG6, rise: 0.02, thick: 0.018, rIn: Rt * 0.5, mat: marble, phase: k % 2 ? Math.PI / 30 : 0 }));
   y += HG6; mesh(corniceGeo(k === 5 ? RB + 0.003 : Rt * 0.6, Rt * 1.07), marble, towerTilt, { y }); y += 0.04;
 }
-instances(new THREE.BoxGeometry(0.004, 0.16, 0.06), dark, doorList, towerTilt);
+instances(bevelBox(0.004, 0.16, 0.06), dark, doorList, towerTilt);
 const yBell = y, HB = 0.3;
-const bell = new THREE.Group(); towerTilt.add(bell);
+const bell = new THREE.Group(); towerTilt.add(bell); bell.name = 'chambre des cloches';
 const darkWood = woodMat({ color: '#3a2618', dark: '#1a0f08', repeat: [2, 1] }), inner = marbleCore.clone(); inner.side = THREE.BackSide;
 for (let i = 0; i < 6; i++) {
   const ts = i * Math.PI / 3 + 0.2, tl = Math.PI / 3 - 0.4;
@@ -171,30 +187,32 @@ for (let i = 0; i < 6; i++) {
   mesh(A.g, marble, bell, { x: RB * Math.cos(0.2) * Math.sin(aa), y: HB - A.H, z: RB * Math.cos(0.2) * Math.cos(aa), ry: aa });
 }
 mesh(new THREE.CylinderGeometry(RB * 0.55, RB * 0.55, HB, 48), darkWood, bell, { y: HB / 2 });
+// jougs : une poutre de chêne du noyau au mur pour chaque cloche (elles y sont suspendues)
+instances(bevelBox(RB * 0.47, 0.014, 0.018), darkWood, Array.from({ length: 7 }, (_, i) => { const a = i / 7 * Math.PI * 2 + 0.3, r = RB * 0.765; return [r * Math.cos(a), HB * 0.62 + 0.007, -r * Math.sin(a), a]; }), bell);
 const bells = [];
 { const bg = lathe([[0, 0.058], [0.004, 0.058], [0.004, 0.05], [0.012, 0.048], [0.017, 0.042], [0.018, 0.03], [0.024, 0.014], [0.03, 0.006], [0.028, 0], [0, 0]], 32), bm = bronze();
   for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2 + 0.3, piv = new THREE.Group(); piv.position.set(RB * 0.78 * Math.cos(a), HB * 0.62, -RB * 0.78 * Math.sin(a)); piv.rotation.y = a; bell.add(piv); mesh(bg, bm, piv, { y: -0.06 }); bells.push(piv); } }
 mesh(lathe([[0, 0.032], [RB * 1.08, 0.032], [RB * 1.15, 0.026], [RB * 1.15, 0.012], [RB * 1.12, 0], [0, 0]]), marble, bell, { y: HB });
 { const rail = mesh(new THREE.TorusGeometry(RB * 1.08, 0.004, 8, 96), iron(), bell); rail.rotation.x = Math.PI / 2; rail.position.y = HB + 0.07;
   instances(new THREE.CylinderGeometry(0.003, 0.003, 0.04, 6), iron(), Array.from({ length: 28 }, (_, i) => [RB * 1.08 * Math.cos(i / 28 * 6.283), HB + 0.052, RB * 1.08 * Math.sin(i / 28 * 6.283)]), bell); }
-mesh(new THREE.CylinderGeometry(RB, RB, 0.02, 48), marbleCore, bell, { y: 0.01 });
+mesh(bevelCylinder(RB, 0.02, { seg: 48 }), marbleCore, bell, { y: 0 });
 const SINK_T = yBell + HB + 0.24;
 
 // ═══════════════════════════════ LE BAPTISTÈRE ═══════════════════════════════
 const Rb = 0.56;
-const baptLift = new THREE.Group(); baptLift.position.set(BAPT.x, 0, BAPT.z); world.add(baptLift);
-mesh(new THREE.CylinderGeometry(BAPT.r - 0.015, BAPT.r - 0.015, 0.06, 80), oldBrass(), baptLift, { y: -0.03 });
-mesh(new THREE.CylinderGeometry(BAPT.r - 0.05, BAPT.r - 0.05, 0.008, 80), feltMat('#4a6430'), baptLift, { y: 0.004 });
+const baptLift = new THREE.Group(); baptLift.position.set(BAPT.x, 0, BAPT.z); world.add(baptLift); baptLift.name = 'baptistère';
+mesh(bevelCylinder(BAPT.r - 0.07, 0.06, { seg: 80 }), oldBrass(), baptLift, { y: -0.06 });
+mesh(bevelCylinder(BAPT.r - 0.1, 0.008, { seg: 80 }), feltMat('#4a6430'), baptLift, { y: 0 });
 const baptPinions = rackPinions({ r: BAPT.r, angles: BRACKS, parent: baptLift });
 const baptRings = []; let yb = 0.008;
-mesh(lathe([[0, 0.05], [Rb * 1.04, 0.05], [Rb * 1.04, 0.025], [Rb * 1.09, 0.025], [Rb * 1.09, 0], [0, 0]]), marble, baptLift, { y: yb }); yb += 0.05;
+mesh(lathe([[0, 0.05], [Rb * 1.02, 0.05], [Rb * 1.02, 0.025], [Rb * 1.055, 0.025], [Rb * 1.055, 0], [0, 0]]), marble, baptLift, { y: yb }); yb += 0.05;
 mesh(stoneCylinder(Rb, 0.42, { unit: 0.5 }), striped, baptLift, { y: yb });
 baptRings.push(new RingColonnade({ parent: baptLift, y0: yb, n: 20, rCol: Rb + 0.012, colR: 0.02, h: 0.4, rise: 0.02, thick: 0.02, rIn: Rb * 0.8, mat: marble, phase: Math.PI / 20 }));
-mesh(new THREE.BoxGeometry(0.02, 0.2, 0.1), bronze(), baptLift, { x: Rb + 0.014, y: yb + 0.1 });     // portail, face à la cathédrale
+mesh(bevelBox(0.02, 0.2, 0.1), bronze(), baptLift, { x: Rb + 0.014, y: yb + 0.1 });     // portail, face à la cathédrale
 yb += 0.42; mesh(corniceGeo(Rb * 0.6, Rb * 1.06, 0.035), marble, baptLift, { y: yb }); yb += 0.035;
 mesh(stoneCylinder(Rb * 0.9, 0.24, { unit: 0.4 }), marbleCore, baptLift, { y: yb });
 baptRings.push(new RingColonnade({ parent: baptLift, y0: yb, n: 60, rCol: Rb, colR: 0.007, h: 0.17, rise: 0.008, thick: 0.012, rIn: Rb * 0.7, mat: marble, pointed: true }));
-const gables = new THREE.Group(); baptLift.add(gables); gables.position.y = yb + 0.17; const yGables = gables.position.y;
+const gables = new THREE.Group(); baptLift.add(gables); gables.name = 'gâbles'; gables.position.y = yb + 0.17; const yGables = gables.position.y;
 {
   const gw = 2 * Math.PI * Rb / 20, ring = (n, r, off, y = 0, rot = true) => Array.from({ length: n }, (_, i) => { const a = (i + off) / n * Math.PI * 2; return [r * Math.cos(a), y, -r * Math.sin(a), rot ? a : 0]; });
   instances(gableWallGeo(gw * 0.9, 0.09, 0.014), marble, ring(20, Rb, 0.5), gables);
@@ -203,10 +221,10 @@ const gables = new THREE.Group(); baptLift.add(gables); gables.position.y = yb +
 }
 yb += 0.24; mesh(corniceGeo(Rb * 0.5, Rb * 0.98, 0.03), marble, baptLift, { y: yb }); yb += 0.03;
 mesh(stoneCylinder(Rb * 0.88, 0.2, { unit: 0.5 }), striped, baptLift, { y: yb });
-instances(new THREE.BoxGeometry(0.004, 0.08, 0.03), dark, Array.from({ length: 20 }, (_, i) => { const a = (i + 0.5) / 20 * Math.PI * 2; return [Rb * 0.882 * Math.cos(a), yb + 0.07, -Rb * 0.882 * Math.sin(a), a]; }), baptLift);
+instances(bevelBox(0.004, 0.08, 0.03), dark, Array.from({ length: 20 }, (_, i) => { const a = (i + 0.5) / 20 * Math.PI * 2; return [Rb * 0.882 * Math.cos(a), yb + 0.07, -Rb * 0.882 * Math.sin(a), a]; }), baptLift);
 yb += 0.2; mesh(corniceGeo(Rb * 0.4, Rb * 0.93, 0.03), marble, baptLift, { y: yb }); yb += 0.03;
 // coupole tronconique : tuiles à l'est (+x), plomb à l'ouest ; calotte et statue
-const dome = new THREE.Group(); dome.position.y = yb; baptLift.add(dome); const yDome = yb;
+const dome = new THREE.Group(); dome.position.y = yb; baptLift.add(dome); dome.name = 'coupole'; const yDome = yb;
 const coneTop = Rb * 0.42, coneH = 0.36;
 const half = (start) => uvScale(new THREE.CylinderGeometry(coneTop, Rb * 0.9, coneH, 64, 1, true, start, Math.PI), 4, 2).translate(0, coneH / 2, 0);
 mesh(half(0), tiles, dome); mesh(half(Math.PI), lead, dome);       // theta 0..π : côté +x (est)
@@ -216,9 +234,9 @@ const SINK_B = yb + coneH + 0.27;
 
 // ═══════════════════════════════ LA CATHÉDRALE ═══════════════════════════════
 // repère local : x = axe de la nef (façade à −x, chevet à +x), z = transept
-const duomoLift = new THREE.Group(); duomoLift.position.set(DUOMO.x, 0, DUOMO.z); world.add(duomoLift);
-mesh(new THREE.BoxGeometry(DUOMO.w - 0.03, 0.06, DUOMO.d - 0.03), oldBrass({ kind: 'linear' }), duomoLift, { y: -0.03 });
-mesh(new THREE.BoxGeometry(DUOMO.w - 0.1, 0.008, DUOMO.d - 0.1), feltMat('#4a6430', 6), duomoLift, { y: 0.004 });
+const duomoLift = new THREE.Group(); duomoLift.position.set(DUOMO.x, 0, DUOMO.z); world.add(duomoLift); duomoLift.name = 'cathédrale';
+mesh(bevelBox(DUOMO.w - 0.03, 0.06, DUOMO.d - 0.03), oldBrass({ kind: 'linear' }), duomoLift, { y: -0.03 });
+mesh(bevelBox(DUOMO.w - 0.1, 0.008, DUOMO.d - 0.1), feltMat('#4a6430', 6), duomoLift, { y: 0.004 });
 const screws = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.6, 24), steel({ kind: 'linear' }), duomoLift, { x: sx * (DUOMO.w / 2 - 0.12), y: -0.86, z: sz * (DUOMO.d / 2 - 0.12) }));
 const duomo = new THREE.Group(); duomo.position.y = 0.008; duomoLift.add(duomo);
 const XF = -1.3, XC = 0.42, XE = 1.0, NAVE_W = 0.34, AISLE_W = 0.2, NAVE_H = 0.62, AISLE_H = 0.38, TR_W = 0.36, TR_H = 0.56, TR_L = 0.7, naveLen = XE - XF;
@@ -227,17 +245,22 @@ const roofs = [];
 for (const s of [-1, 1]) {
   mesh(stoneBox(naveLen - 0.02, AISLE_H, AISLE_W * 2, 0.5), striped, duomo, { x: (XF + XE) / 2 + 0.01, z: s * (NAVE_W / 2 + AISLE_W) });
   // pan du toit de la nef, articulé à l'égout : debout pendant la montée, il se rabat ensuite
-  const wp = Math.hypot(NAVE_W / 2, 0.12) + 0.02, hinge = new THREE.Group(); hinge.position.set((XF + XE) / 2, NAVE_H, s * NAVE_W / 2); duomo.add(hinge);
-  const pan = mesh(uvScale(new THREE.PlaneGeometry(naveLen + 0.03, wp), 5, 0.5), lead, hinge, { z: -s * wp / 2 }); pan.rotation.x = -Math.PI / 2; pan.material = lead.clone(); pan.material.side = THREE.DoubleSide;
-  hinge.userData = { s, final: Math.atan2(0.12, NAVE_W / 2) }; roofs.push(hinge);
-  const ar = mesh(uvScale(new THREE.PlaneGeometry(naveLen, AISLE_W * 2 + 0.04), 5, 0.6), lead, duomo, { x: (XF + XE) / 2 + 0.01, y: AISLE_H + 0.05, z: s * (NAVE_W / 2 + AISLE_W) });
-  ar.rotation.x = -Math.PI / 2 + s * Math.atan2(0.1, AISLE_W * 2);
+  const wp = Math.hypot(NAVE_W / 2, 0.12) + 0.012;
+  for (const [x0, x1] of [[XF - 0.015, XC - TR_W / 2], [XC + TR_W / 2, XE + 0.015]]) {
+    const hinge = new THREE.Group(); hinge.position.set((x0 + x1) / 2, NAVE_H, s * NAVE_W / 2); duomo.add(hinge); hinge.name = 'toit de la nef';
+    const pan = mesh(uvScale(bevelBox(x1 - x0, 0.008, wp), (x1 - x0) * 2.2, 0.5), lead, hinge, { z: -s * wp / 2 });
+    hinge.userData = { s, from: Math.PI / 2, final: Math.atan2(0.12, NAVE_W / 2) }; roofs.push(hinge);
+  }
+  // toit en appentis du bas-côté : articulé contre le mur de la nef, il se rabat aussi
+  { const wa = Math.hypot(AISLE_W * 2, 0.1) + 0.03, hinge = new THREE.Group(); hinge.position.set((XF + XE) / 2 + 0.01, AISLE_H + 0.1, s * (NAVE_W / 2 + 0.005)); duomo.add(hinge); hinge.name = 'toit du bas-côté';
+    mesh(uvScale(bevelBox(naveLen, 0.007, wa), naveLen * 2.2, 0.6), lead, hinge, { z: s * wa / 2 });
+    hinge.userData = { s, from: -Math.PI / 2, final: Math.atan2(0.1, AISLE_W * 2) }; roofs.push(hinge); }   // debout contre la nef → rabattu
 }
 for (const x of [XF + 0.01, XE]) mesh(gableWallGeo(NAVE_W + 0.02, 0.12, 0.02), striped, duomo, { x, y: NAVE_H });
-// transept : deux bras qui montent du corps de la nef et s'allongent, chacun avec son abside
+// transept : deux bras à abside, de part et d'autre de la croisée
 const arms = [];
 for (const s of [-1, 1]) {
-  const arm = new THREE.Group(); arm.position.x = XC; arm.userData.s = s; duomo.add(arm); arms.push(arm);
+  const arm = new THREE.Group(); arm.position.set(XC, 0, s * (NAVE_W / 2 - 0.01)); arm.userData.s = s; duomo.add(arm); arm.name = 'transept'; arms.push(arm);
   mesh(stoneBox(TR_W, TR_H, TR_L, 0.5), striped, arm, { z: s * TR_L / 2 });
   mesh(gableRoofGeo(TR_L, TR_W, 0.11), lead, arm, { y: TR_H, z: s * TR_L / 2, ry: Math.PI / 2 });
   const { wall, cap } = apseGeo(0.11, TR_H * 0.8), ry = s > 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -246,7 +269,7 @@ for (const s of [-1, 1]) {
 }
 { const { wall, cap } = apseGeo(0.17, NAVE_H * 0.85); mesh(uvScale(wall, 1, 1.2), striped, duomo, { x: XE, ry: Math.PI }); mesh(cap, lead, duomo, { x: XE, ry: Math.PI }); }
 // coupole elliptique sur tambour à colonnettes
-const cupola = new THREE.Group(); cupola.position.set(XC, NAVE_H + 0.04, 0); duomo.add(cupola);
+const cupola = new THREE.Group(); cupola.position.set(XC, NAVE_H + 0.04, 0); duomo.add(cupola); cupola.name = 'coupole';
 mesh(stoneCylinder(0.15, 0.1, { unit: 0.4, seg: 48 }), striped, cupola);
 const drumCols = new RingColonnade({ parent: cupola, y0: 0, n: 24, rCol: 0.155, colR: 0.006, h: 0.1, rise: 0.005, thick: 0.008, rIn: 0.1, mat: marble });
 mesh(corniceGeo(0.08, 0.17, 0.02), marble, cupola, { y: 0.1 });
@@ -261,13 +284,13 @@ for (const s of [-1, 1]) {
   sideArcades.push(new LineArcade({ parent: duomo, x0, y0: AISLE_H + 0.08, z0: s * (NAVE_W / 2 + 0.006), length: L, n: 12, colR: 0.006, h: NAVE_H - AISLE_H - 0.1, rise: 0.01, thick: 0.01, mat: marble, ry, depthIn: 0.04 }));
 }
 // façade : arcature aveugle à trois portails, puis quatre étages de loggias qui sortent du mur
-const facade = new THREE.Group(); facade.position.x = XF - 0.03; duomo.add(facade);
+const facade = new THREE.Group(); facade.position.x = XF - 0.03; duomo.add(facade); facade.name = 'façade';
 const FW = NAVE_W + AISLE_W * 4;
 mesh(stoneBox(0.06, AISLE_H + 0.02, FW, 0.5), striped, facade, { x: 0.03 });
 mesh(gableWallGeo(FW, 0.2, 0.06), striped, facade, { x: 0.03, y: AISLE_H });
 mesh(stoneBox(0.06, NAVE_H - AISLE_H + 0.02, NAVE_W + 0.04, 0.5), striped, facade, { x: 0.03, y: AISLE_H });
 mesh(gableWallGeo(NAVE_W + 0.08, 0.13, 0.06), striped, facade, { x: 0.03, y: NAVE_H });
-for (const [z, w, h] of [[0, 0.1, 0.2], [-0.3, 0.07, 0.15], [0.3, 0.07, 0.15]]) mesh(new THREE.BoxGeometry(0.012, h, w), bronze(), facade, { x: -0.004, y: h / 2 + 0.02, z });
+for (const [z, w, h] of [[0, 0.1, 0.2], [-0.3, 0.07, 0.15], [0.3, 0.07, 0.15]]) mesh(bevelBox(0.012, h, w), bronze(), facade, { x: -0.004, y: h / 2 + 0.02, z });
 const tier = (y0, length, n, h, colR) => new LineArcade({ parent: facade, x0: 0, y0, z0: 0, length, n, colR, h, rise: 0.007, thick: 0.01, mat: marble, ry: -Math.PI / 2, depthIn: 0.06 });
 const facadeTiers = [
   new LineArcade({ parent: facade, x0: 0, y0: 0, z0: 0, length: FW - 0.02, n: 7, colR: 0.014, h: AISLE_H - 0.03, rise: 0.018, thick: 0.018, mat: marble, ry: -Math.PI / 2, depthIn: 0.0 }),
@@ -276,20 +299,91 @@ const facadeTiers = [
 instances(new THREE.SphereGeometry(0.014, 12, 8), gilt(), [[0.03, NAVE_H + 0.14, 0], [0.03, AISLE_H + 0.2, -FW / 2 + 0.02], [0.03, AISLE_H + 0.2, FW / 2 - 0.02]], facade);
 const SINK_D = NAVE_H + 0.56;
 
+// ═══════════════════════════════ LE CAMPOSANTO ═══════════════════════════════
+// cloître rectangulaire fermé (≈ 126 × 52 m) : mur extérieur à arcature aveugle, préau intérieur à grandes baies,
+// toits de plomb en appentis tournés vers le préau, petit tabernacle à coupole au-dessus de la porte est.
+const campoDoors = slidingDoors({ w: CAMPO.w, d: CAMPO.d, mat: oldBrass({ kind: 'linear', anisotropy: 0.3, matte: 0.45 }) }); campoDoors.position.set(CAMPO.x, 0, CAMPO.z); world.add(campoDoors);
+{ const w = well({ w: CAMPO.w, d: CAMPO.d, depth: 1.0 }); w.position.set(CAMPO.x, 0, CAMPO.z); world.add(w); }
+const campoLift = new THREE.Group(); campoLift.position.set(CAMPO.x, 0, CAMPO.z); world.add(campoLift); campoLift.name = 'Camposanto';
+mesh(bevelBox(CAMPO.w - 0.04, 0.06, CAMPO.d - 0.04), oldBrass({ kind: 'linear' }), campoLift, { y: -0.03 });
+const CL = CAMPO.w - 0.22, CD = CAMPO.d - 0.2, CH = 0.2, CT = 0.035, CG = 0.13;        // longueur, largeur, hauteur, épaisseur des murs, galerie
+const campoRoofs = [];
+{
+  const g = new THREE.Group(); g.position.y = 0.0; campoLift.add(g);
+  // mur extérieur
+  mesh(stoneBox(CL, CH, CT, 0.5), marbleWall, g, { z: -CD / 2 + CT / 2 }); mesh(stoneBox(CL, CH, CT, 0.5), marbleWall, g, { z: CD / 2 - CT / 2 });
+  mesh(stoneBox(CT, CH, CD - 2 * CT, 0.5), marbleWall, g, { x: -CL / 2 + CT / 2 }); mesh(stoneBox(CT, CH, CD - 2 * CT, 0.5), marbleWall, g, { x: CL / 2 - CT / 2 });
+  // arcature aveugle sur la façade sud (côté cathédrale) et nord
+  for (const s of [-1, 1]) new LineArcade({ parent: g, z0: s * (CD / 2 + 0.002), ry: s > 0 ? 0 : Math.PI, length: CL - 0.04, n: 30, colR: 0.007, h: CH * 0.82, rise: 0.008, thick: 0.01, mat: marble, depthIn: 0 });
+  // préau : murs intérieurs à grandes baies, pelouse
+  const ix = CL / 2 - CT - CG, iz = CD / 2 - CT - CG;
+  for (const s of [-1, 1]) {
+    new LineArcade({ parent: g, z0: s * iz, ry: s > 0 ? Math.PI : 0, length: 2 * ix, n: 16, colR: 0.008, h: CH * 0.9, rise: 0.012, thick: 0.014, mat: marble, depthIn: 0 });
+    new LineArcade({ parent: g, x0: s * ix, ry: s > 0 ? -Math.PI / 2 : Math.PI / 2, length: 2 * iz, n: 4, colR: 0.008, h: CH * 0.9, rise: 0.012, thick: 0.014, mat: marble, depthIn: 0 });
+  }
+  mesh(bevelBox(2 * ix - 0.02, 0.006, 2 * iz - 0.02), feltMat('#5d7a3a', 4), g, { y: 0.003 });
+  mesh(bevelBox(CL, 0.004, CD), marbleCore, g, { y: 0.002 }).scale.set(1, 1, 1);
+  // toits en appentis : du mur extérieur (haut) vers le préau (bas) ; repliés debout pendant la montée
+  const pitch = Math.atan2(0.05, CG + CT);
+  for (const [len, x, z, ry] of [[CL + 0.03, 0, -CD / 2, 0], [CL + 0.03, 0, CD / 2, Math.PI], [CD + 0.03, -CL / 2, 0, Math.PI / 2], [CD + 0.03, CL / 2, 0, -Math.PI / 2]]) {
+    const holder = new THREE.Group(); holder.position.set(x, CH, z); holder.rotation.y = ry; g.add(holder);
+    const hinge = new THREE.Group(); holder.add(hinge); hinge.name = 'toit du Camposanto';
+    const wr = CG + CT + 0.025; mesh(uvScale(bevelBox(len, 0.007, wr), len * 2.2, 0.5), lead, hinge, { z: wr / 2 });
+    hinge.userData = { from: -Math.PI / 2 + 0.02, final: pitch }; campoRoofs.push(hinge);
+  }
+  // tabernacle à coupole au-dessus de la porte est
+  const tab = new THREE.Group(); tab.position.set(CL / 2 - 0.08, CH, 0); g.add(tab); tab.name = 'tabernacle';
+  mesh(stoneCylinder(0.055, 0.07, { unit: 0.3, seg: 32 }), marble, tab, { y: -0.01 });
+  mesh(domeGeo(0.06, 0.06, { lantern: 0.3 }), lead, tab, { y: 0.06 });
+  mesh(new THREE.SphereGeometry(0.008, 10, 6), gilt(), tab, { y: 0.125 });
+  for (const s of [-1, 1]) mesh(bevelBox(0.012, 0.09, 0.05), bronze(), g, { x: s * (CL / 2 + 0.004) - (s > 0 ? 0 : 0), y: 0.045, z: 0 });
+}
+const SINK_C = CH + 0.25;
+
 // ═══════════════════════════════ LA VILLE ET LA CAMPAGNE ═══════════════════════════════
 const avoid = (x, z) => nearGear(x, z) || piazza(x, z, 0.05);
 world.add(cityWall(map, WALLS, { avoid: (x, z) => nearGear(x, z, 0.1) }));
 world.add(scatterTowns(map, [
   { x: 0.5, z: 1.6, r: 5.3, n: 1600 },
   { x: 7.6, z: -7.0, r: 0.8, n: 260 }, { x: -6.6, z: 6.7, r: 0.9, n: 260 }, { x: -8.6, z: 2.9, r: 0.3, n: 40 }, { x: 3.4, z: 6.4, r: 0.4, n: 50 }, { x: 9.2, z: 1.2, r: 0.5, n: 70 }, { x: -3.6, z: -4.0, r: 0.35, n: 40 },
-], { avoid: (x, z) => avoid(x, z) || (Math.hypot(x - 0.5, z - 1.6) < 5.4 && !insidePoly(WALLS, x, z)) }));
+], { avoid: (x, z) => avoid(x, z) || nearBridge(x, z) || (Math.hypot(x - 0.5, z - 1.6) < 5.4 && !insidePoly(WALLS, x, z)) }));
 world.add(scatterTrees(map, { avoid: (x, z) => avoid(x, z) || insidePoly(WALLS, x, z) }));
-{ // la pelouse de la place, en feutre, percée comme la carte
-  const lawn = mesh(new THREE.PlaneGeometry(8.4, 3.55), feltMat('#556b34', 10), world, { x: -2.8, y: 0.002, z: -0.425 }); lawn.rotation.x = -Math.PI / 2; lawn.castShadow = false;
-  const am = map.mesh.material.alphaMap.clone(); am.channel = 1; lawn.material.alphaMap = am; lawn.material.alphaTest = 0.5;
-  const p = lawn.geometry.attributes.position, uv1 = new Float32Array(p.count * 2);
-  for (let i = 0; i < p.count; i++) { uv1[i * 2] = (p.getX(i) + lawn.position.x + MW / 2) / MW; uv1[i * 2 + 1] = 1 - (-p.getY(i) + lawn.position.z + MH / 2) / MH; }
-  lawn.geometry.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
+{ // la pelouse de la place : un feutre de 5 mm posé sur la carte, découpé autour des ouvertures et du cadre de la trappe
+  const P = [[-7.35, -3.42], [1.45, -3.42], [1.45, 1.35], [-7.35, 1.35]], sh = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z)));
+  for (const o of [TOWER, BAPT]) sh.holes.push(circlePath(o.r, 96, o.x, -o.z));
+  for (const R of [DUOMO, CAMPO]) { const t = 0.075, x0 = R.x - R.w / 2 - t, x1 = R.x + R.w / 2 + t, z0 = R.z - R.d / 2 - t, z1 = R.z + R.d / 2 + t; sh.holes.push(new THREE.Path([[x0, -z0], [x0, -z1], [x1, -z1], [x1, -z0]].map(([x, y]) => new THREE.Vector2(x, y)))); }
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.005, bevelEnabled: false, curveSegments: 48 }); geo.rotateX(-Math.PI / 2);
+  uvScale(geo, 1.2, 1.2);
+  const lawn = mesh(geo, feltMat('#556b34', 1), world); lawn.castShadow = false; lawn.name = 'pelouse';
+}
+
+// ═══════════════════════════════ L'HORLOGERIE ═══════════════════════════════
+// régulateur à boules sur l'axe de la petite roue d'acier ; balancier sous son pont, dans un coin libre de la place
+const gov = governor({ h: 0.22 }); gov.position.set(gB.position.x, gB.position.y + gB.userData.thick + 0.004, gB.position.z); world.add(gov);   // son socle sert de moyeu
+const freeSpot = (cands, r) => cands.find(([x, z]) => piazza(x, z, -r) && !map.inHole(x, z, r + 0.1) && !allGears.some(g => Math.hypot(x - g.position.x, z - g.position.z) < g.userData.ra + r + 0.05) && !(gov && Math.hypot(x - gov.position.x, z - gov.position.z) < r + 0.1));
+const balSpot = freeSpot([[1.1, 0.95], [1.05, -1.3], [0.9, 1.0], [1.15, -0.2], [-1.4, -2.7], [-6.6, -2.4]], 0.2);
+const bal = balance({ r: 0.1 }); if (balSpot) { bal.position.set(balSpot[0], DECK, balSpot[1]); bal.rotation.y = 0.4; world.add(bal); }
+
+// ═══════════════════════════════ L'ARNO : PONTS ET BATEAUX ═══════════════════════════════
+const bridgeStone = marbleMat({ color: '#d8c3a0', vein: '#b49c78', courses: 4, blocks: 10, joint: 0.2, s: 5 });
+for (const k of BRIDGES) {
+  const p = alongRiver(ARNO, k), b = new THREE.Group(); b.position.set(p.x, -0.03, p.z); b.rotation.y = p.a + Math.PI / 2; world.add(b); b.name = 'pont'; b.userData.ancre = true;
+  const span = 0.34, A = archGeo(span / 3, 0.012, 0.05, { pier: 0.16 });
+  for (let i = 0; i < 3; i++) mesh(A.g, bridgeStone, b, { x: -span / 3 + i * span / 3 });
+  mesh(stoneBox(span + 0.04, 0.012, 0.056, 0.3), bridgeStone, b, { y: A.H });
+  for (const s of [-1, 1]) mesh(stoneBox(span + 0.04, 0.012, 0.006, 0.3), bridgeStone, b, { y: A.H + 0.012, z: s * 0.025 });
+}
+// bateaux : chacun va et vient entre deux ponts (ou hors de la ville), sans jamais passer sous une arche
+const boats = [], hull = new THREE.SphereGeometry(1, 16, 8); hull.scale(0.045, 0.012, 0.014);
+const deckGeo = bevelBox(0.05, 0.004, 0.016), sailGeo = new THREE.PlaneGeometry(0.028, 0.04);
+const hullMat = woodMat({ color: '#6a4228', dark: '#3a2414', repeat: [2, 1] }), sailMat = new THREE.MeshPhysicalMaterial({ color: '#efe4cc', roughness: 0.9, side: THREE.DoubleSide, sheen: 0.3 });
+const SEGS = [0.05, ...BRIDGES, 0.9].flatMap((k, i, a) => i ? [[a[i - 1] + (i > 1 ? 0.018 : 0), k - (i < a.length - 1 ? 0.018 : 0)]] : []);
+for (const [k0, k1, ph] of [...SEGS.map((s, i) => [...s, i * 0.37]), [SEGS[0][0], SEGS[0][1], 0.55], [SEGS.at(-1)[0], SEGS.at(-1)[1], 0.8]]) {
+  const b = new THREE.Group(); world.add(b); b.name = 'bateau'; b.userData.ancre = true;
+  mesh(hull, hullMat, b, { y: 0 }); mesh(deckGeo, hullMat, b, { y: 0.004 });
+  const mast = mesh(bevelCylinder(0.0012, 0.05, { seg: 6 }), hullMat, b, { y: 0.005 });
+  const sail = mesh(sailGeo, sailMat, b, { x: -0.006, y: 0.032 }); sail.rotation.y = Math.PI / 2 + 0.3; sail.castShadow = true;
+  boats.push({ b, k0, k1, ph });
 }
 
 // ═══════════════════════════════ ANIMATION ═══════════════════════════════
@@ -297,34 +391,49 @@ const oT = t => hold(t, 2.4, 4.2, 37.6, 39.4), lT = t => hold(t, 4.0, 12.0, 33.0
 const tilt = t => spring(t, 19.5, 21.8, 3) - ease(t, 30.6, 31.6);
 const oB = t => hold(t, 7.5, 9.0, 36.0, 37.4), lB = t => hold(t, 9.0, 15.0, 31.0, 35.6), dB = t => hold(t, 14.6, 16.0, 30.2, 31.2);
 const oD = t => hold(t, 11.0, 12.6, 35.4, 36.8), lD = t => hold(t, 12.5, 18.5, 30.0, 34.6);
-const armT = t => hold(t, 17.6, 19.0, 29.0, 30.0), roofT = t => hold(t, 18.4, 19.6, 28.4, 29.4), cupT = t => hold(t, 18.9, 20.2, 28.0, 28.8), facT = t => hold(t, 18.0, 20.6, 28.2, 29.6);
+const oC = t => hold(t, 13.6, 15.0, 33.4, 34.8), lC = t => hold(t, 14.8, 19.6, 28.0, 32.6), rC = t => hold(t, 19.4, 20.8, 26.8, 28.0);
+const roofT = t => hold(t, 18.4, 19.6, 28.4, 29.4), cupT = t => hold(t, 18.9, 20.2, 28.0, 28.8), facT = t => hold(t, 18.0, 20.6, 28.2, 29.6);
 const TILT = 3.97 * Math.PI / 180;
+const drive = t => (0.35 * oT(t) + 1.3 * lT(t) + 0.3 * oB(t) + 0.8 * lB(t) + 0.3 * oD(t) + 0.9 * lD(t) + 0.25 * oC(t) + 0.6 * lC(t) + 0.08 * tilt(t) + 0.05 * bT(t)) * Math.PI * 2;
 onUpdate(t => {
+  // horlogerie : le régulateur s'ouvre avec la vitesse du train ; le balancier bat 21 fois par boucle (boucle exacte)
+  bal.userData.set(cyc(t, 21, D));
+  for (const { b, k0, k1, ph } of boats) {
+    const u = 0.5 - 0.5 * Math.cos(2 * Math.PI * (t / D + ph)), p = alongRiver(ARNO, lerp(k0, k1, u)), dir = Math.sin(2 * Math.PI * (t / D + ph)) >= 0 ? 0 : Math.PI;
+    b.position.set(p.x, -0.032, p.z); b.rotation.y = p.a + dir;
+  }
   const o = oT(t), L = lT(t), b = bT(t), ti = tilt(t), ob = oB(t), Lb = lB(t), db = dB(t), od = oD(t), Ld = lD(t);
-  train.set((0.35 * o + 1.3 * L + 0.3 * ob + 0.8 * Lb + 0.3 * od + 0.9 * Ld + 0.08 * ti + 0.05 * b) * Math.PI * 2);
+  const oc = oC(t), Lc = lC(t), rc = rC(t);
+  train.set(drive(t));
+  // le Camposanto
+  campoDoors.userData.set(oc); campoLift.position.y = -SINK_C * (1 - Lc);
+  campoRoofs.forEach(h => { h.rotation.x = lerp(h.userData.from, h.userData.final, rc); });
   // la tour
   towerIris.userData.set(o);
   const ly = -SINK_T * (1 - L); towerLift.position.y = ly; towerPinions.set(ly);
   towerTilt.rotation.x = TILT * ti;
-  towerRings.forEach(r => r.deploy(smooth((r.y0 + ly - 0.03) / 0.32)));
+  towerRings.forEach(r => r.deploy(smooth((r.y0 + ly + 0.36) / 0.3)));          // déployées dans le puits, avant d'affleurer
   bell.position.y = yBell - (HB + 0.02) * (1 - b);
   const swing = ease(t, 21, 22) * (1 - ease(t, 27, 28.5));
   bells.forEach((p, i) => { p.rotation.x = swing * Math.sin(t * 3.4 + i * 1.3) * 0.35; });
   // le baptistère
   baptIris.userData.set(ob);
   const by = -SINK_B * (1 - Lb); baptLift.position.y = by; baptPinions.set(by);
-  baptRings.forEach(r => r.deploy(smooth((r.y0 + by - 0.03) / 0.25)));
+  baptRings.forEach(r => r.deploy(smooth((r.y0 + by + 0.3) / 0.25)));
   gables.scale.y = Math.max(0.001, smooth((yGables + by) / 0.2));
   dome.position.y = yDome - 0.3 * (1 - db); dome.scale.setScalar(lerp(0.75, 1, db));
   // la cathédrale
   doors.userData.set(od);
   const dy = -SINK_D * (1 - Ld); duomoLift.position.y = dy; screws.forEach((s, i) => { s.rotation.y = dy * 40 * (i % 2 ? 1 : -1); });
-  const a = armT(t); arms.forEach(arm => { arm.position.y = -0.22 * (1 - a); arm.scale.z = lerp(0.5, 1, a); arm.position.z = arm.userData.s * lerp(0.0, NAVE_W / 2 - 0.01, a); });
-  const r = roofT(t); roofs.forEach(h => { h.rotation.x = h.userData.s * lerp(Math.PI / 2, h.userData.final, r); });
-  const c = cupT(t); cupola.position.y = NAVE_H + 0.04 - 0.36 * (1 - c); drumCols.deploy(c);
-  const f = facT(t); facadeTiers.forEach((ft, i) => ft.deploy(smooth(f * 5 - i * 0.8)));
+  const r = roofT(t); roofs.forEach(h => { h.rotation.x = h.userData.s * lerp(h.userData.from, h.userData.final, r); });
+  drumCols.deploy(smooth((dy + 0.5) / 0.3));
+  // les loggias de la façade se dressent étage par étage (sans traverser le mur)
+  const f = facT(t); facadeTiers.forEach((ft, i) => { if (i) ft.g.scale.y = Math.max(0.001, smooth(f * 5 - (i - 1) * 0.9)); });
   sideArcades.forEach(sa => sa.deploy(smooth((dy + 0.6) / 0.4)));
 });
+
+// après le train (le régulateur tourne avec la petite roue d'acier)
+onUpdate(t => { const w = Math.abs(drive(t + 0.05) - drive(t - 0.05)) / 0.1; gov.userData.set(gB.rotation.y, smooth(w / 2.5)); });
 
 // ═══════════════════════════════ LUMIÈRE ET CAMÉRA ═══════════════════════════════
 const warm = new THREE.Color('#ffd9a8'), late = new THREE.Color('#ffbf86');
@@ -338,10 +447,10 @@ const CAM = [
   [3.5, [3.6, 2.3, 4.6, 0.0, 0.0, 0.0]],
   [7, [2.0, 0.6, 2.6, 0.0, 0.5, 0.0]],
   [10.5, [-0.8, 1.5, 2.9, -1.4, 0.9, 0.0]],
-  [14, [-4.3, 1.3, 3.3, -5.0, 0.4, 0.0]],
-  [17.5, [-1.6, 1.0, 2.6, -3.0, 0.45, 0.0]],
-  [21, [-5.6, 0.9, 2.0, -3.9, 0.5, 0.0]],
-  [24.5, [-2.3, 2.1, -2.9, -2.6, 0.7, 0.0]],
+  [14, [-4.6, 1.3, 3.3, -5.35, 0.4, 0.0]],
+  [17.5, [-1.7, 1.25, -4.75, -3.3, 0.2, -2.55]],
+  [21, [-5.9, 0.9, 2.0, -4.2, 0.5, 0.0]],
+  [24.5, [-2.5, 2.2, -3.4, -2.9, 0.5, -1.0]],
   [28, [1.4, 2.9, -1.3, 0.0, 2.3, 0.1]],
   [31.5, [3.8, 3.3, 3.5, -1.5, 1.0, 0.0]],
   [35.5, [4.9, 1.9, 5.3, -1.2, 0.5, 0.0]],

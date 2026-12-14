@@ -29,13 +29,24 @@ node outils/capture.mjs video  tour-de-pise --w 1920 --h 1080 --fps 30
 ```
 
 Les images vont dans `lieux/<lieu>/frames/`. Options : `--settle n` (rendus par image fixe, pour la convergence du
-TRAA), `--q haute|moyenne|basse`, `--webgl` / `--webgpu` (forcer le backend), `--debug raw|lit|aa|dof|bloom`.
+TRAA), `--q haute|moyenne|basse`, `--webgl` / `--webgpu` (forcer le backend), `--debug raw|lit|aa|dof|coc|bloom`.
 
 Chrome est cherché aux emplacements habituels (macOS, Linux) ; sinon, `CHROME=/chemin/vers/chrome`. Sur macOS le
 rendu passe par Metal et WebGPU. Sur Linux sans GPU, la capture bascule d'elle-même sur WebGL2 avec SwiftShader
 (lent : environ 5 s par image) ; avec un GPU, lance-la avec `GPU=1`.
 
 Dans le lecteur : `?q=moyenne` allège la post-production, et `?webgl` force WebGL2.
+
+## Contrôler
+
+```bash
+npm run audit  -- tour-de-pise --n 16      # interpénétrations, objets flottants, carte percée, engrenages
+npm run zcheck -- tour-de-pise --n 6       # z-fighting : deux rendus à near différent, comparés pixel à pixel
+```
+
+L'audit (`moteur/controle.js`) parcourt la scène à plusieurs instants et nomme les fautes, par exemple « Camposanto ↔
+roue N18 ». Le zcheck écrit des images où les conflits de profondeur sont en rouge. Les deux renvoient un code d'erreur
+en cas de défaut.
 
 ## Arborescence
 
@@ -47,8 +58,9 @@ moteur/mecanique.js       engrenages à développante, chaînes cinématiques, c
 moteur/carte.js           carte en relief gravée, cadre, villes, arbres, remparts
 moteur/architecture.js    colonnades et arcatures déployables, toits, coupoles, pierre à UV métriques
 moteur/rendu.js           WebGPURenderer, lumière, post-production TSL, caméra, boucle
+moteur/controle.js        audit géométrique automatique (pénétrations, flottants, z-fighting via capture)
 lieux/<lieu>/             scene.js (la scène) + index.html (lecteur)
-outils/capture.mjs        serveur local, images fixes, planche contact, vidéo
+outils/capture.mjs        serveur local, images fixes, planche contact, vidéo, audit, zcheck
 outils/nouveau.mjs        crée un lieu depuis le modèle de la skill
 skill/                    la skill Claude : SKILL.md, references/, template/
 ```

@@ -32,8 +32,8 @@ const mul3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
 
 // ───────────────────────────── métaux ─────────────────────────────
 /** cartes d'un métal brossé. kind 'circular' : UV centrées (pièces tournées : engrenages, disques) ; 'linear' : brossage selon u */
-export function metalMaps(kind = 'circular', base = '#c9a258', tarnish = '#6b5a35', amount = 0.5, size = 1024, s = 0) {
-  return memo(['metal', kind, base, tarnish, amount, size, s].join(), () => {
+export function metalMaps(kind = 'circular', base = '#c9a258', tarnish = '#6b5a35', amount = 0.5, size = 1024, s = 0, matte = 0) {
+  return memo(['metal', kind, base, tarnish, amount, size, s, matte].join(), () => {
     const B = srgb(base), T = srgb(tarnish), H = mix3(B, [1, 0.97, 0.9], 0.35);
     const blotAt = (u, v) => smooth((fbm(u * 5 + s, v * 5, 5, 3 + s) - 0.5) * 4.5) * amount;
     const map = pixelTex(size, size, (u, v) => {
@@ -47,8 +47,8 @@ export function metalMaps(kind = 'circular', base = '#c9a258', tarnish = '#6b5a3
     const rough = pixelTex(size, size, (u, v) => {
       const x = u - 0.5, y = v - 0.5, r = Math.hypot(x, y), a = Math.atan2(y, x);
       const streak = kind === 'circular' ? vnoise(r * 700, a * 3, 5) * 0.6 + vnoise(r * 2600, a * 9, 6) * 0.4 : vnoise(u * 3, v * 1400, 5) * 0.6 + vnoise(u * 9, v * 4000, 6) * 0.4;
-      const g = 0.16 + streak * 0.14 + blotAt(u, v) * 0.28 + fbm(u * 3 + 4, v * 3, 4, 12) * 0.1;
-      return [1, g, 1];
+      const g = 0.28 + streak * 0.12 + blotAt(u, v) * 0.3 + fbm(u * 3 + 4, v * 3, 4, 12) * 0.14;
+      return [1, lerp(g, 0.8, matte), 1];
     }, {
       draw(ctx, w, h) {                                     // rayures fines : la lumière rasante les fait vivre
         seed(911 + s); ctx.lineCap = 'round';
@@ -67,18 +67,19 @@ export function metalMaps(kind = 'circular', base = '#c9a258', tarnish = '#6b5a3
     return { map, rough, aniso };
   });
 }
-export function metalMat({ color = '#c9a258', tarnish = '#6b5a35', amount = 0.5, kind = 'circular', anisotropy = 0.7, variant = 0, ...o } = {}) {
-  const m = metalMaps(kind, color, tarnish, amount, 1024, variant);
+/** matte (0..1) : rapproche la rugosité de 0,8 (métal patiné, plat vu de dessus : il ne doit pas refléter le plafond comme un miroir) */
+export function metalMat({ color = '#c9a258', tarnish = '#6b5a35', amount = 0.5, kind = 'circular', anisotropy = 0.45, variant = 0, matte = 0, ...o } = {}) {
+  const m = metalMaps(kind, color, tarnish, amount, 1024, variant, matte);
   return new THREE.MeshPhysicalMaterial({
     color: 0xffffff, map: m.map, metalness: 1, roughness: 1, roughnessMap: m.rough,
     anisotropy, anisotropyMap: kind === 'circular' ? m.aniso : null, anisotropyRotation: kind === 'circular' ? 0 : Math.PI / 2, ...o,
   });
 }
 export const brass = (o = {}) => metalMat({ color: '#e0b468', tarnish: '#7a6038', amount: 0.42, ...o });
-export const oldBrass = (o = {}) => metalMat({ color: '#c39550', tarnish: '#4c4127', amount: 0.75, variant: 1, ...o });
+export const oldBrass = (o = {}) => metalMat({ color: '#c39550', tarnish: '#4c4127', amount: 0.75, variant: 1, matte: 0.3, ...o });
 export const gilt = (o = {}) => metalMat({ color: '#f0c46a', tarnish: '#a07a3a', amount: 0.2, variant: 2, ...o });
 export const copper = (o = {}) => metalMat({ color: '#e0906a', tarnish: '#4f6d58', amount: 0.55, variant: 3, ...o });
-export const steel = (o = {}) => metalMat({ color: '#a2a7ad', tarnish: '#55504a', amount: 0.3, variant: 4, ...o });
+export const steel = (o = {}) => metalMat({ color: '#a2a7ad', tarnish: '#55504a', amount: 0.3, variant: 4, matte: 0.25, ...o });   // un acier poli renvoie la lumière d'atelier en blanc pur
 export const bluedSteel = (o = {}) => metalMat({ color: '#38425a', tarnish: '#1a1e26', amount: 0.4, anisotropy: 0.4, variant: 5, ...o });
 export const bronze = (o = {}) => metalMat({ color: '#b07a40', tarnish: '#3c5a4a', amount: 0.7, anisotropy: 0.2, variant: 6, ...o });
 export const iron = (o = {}) => metalMat({ color: '#4a4640', tarnish: '#2a221c', amount: 0.6, anisotropy: 0.1, variant: 7, ...o });
@@ -88,7 +89,7 @@ export const iron = (o = {}) => metalMat({ color: '#4a4640', tarnish: '#2a221c',
  * Marbre ou pierre. courses/blocks : appareil en relief (rangs, blocs par rang) ; stripes : bandes sombres horizontales
  * (marbre bicolore pisan, toscan) par rang ; tint : teinte de base ; repeat : répétition des UV.
  */
-export function marbleMat({ color = '#f1ece2', vein = '#a39d94', band = '#6f6a66', stripes = 0, courses = 0, blocks = 0, rough = 0.38, repeat = [1, 1], joint = 0.18, s = 0 } = {}) {
+export function marbleMat({ color = '#f1ece2', vein = '#a39d94', band = '#6f6a66', stripes = 0, courses = 0, blocks = 0, rough = 0.55, repeat = [1, 1], joint = 0.18, s = 0 } = {}) {
   const key = ['marble', color, vein, band, stripes, courses, blocks, rough, joint, s].join();
   const T = memo(key, () => {
     const C = srgb(color), V = srgb(vein), Bd = srgb(band), S = 1024;
@@ -109,7 +110,7 @@ export function marbleMat({ color = '#f1ece2', vein = '#a39d94', band = '#6f6a66
       let c = mix3(C, Bd, bandAt(u, v) * (0.85 + cloud * 0.15));
       c = mix3(c, V, clamp(veins) * (1 - bandAt(u, v) * 0.6));
       c = [c[0] * (0.96 + cloud * 0.07 + tint + warm), c[1] * (0.96 + cloud * 0.07 + tint), c[2] * (0.96 + cloud * 0.07 + tint - warm)];
-      const dirt = Math.pow(fbm(u * 2, v * 6, 4, 50 + s), 2.5) * 0.18;
+      const dirt = Math.pow(fbm(u * 2, v * 6, 4, 50 + s), 2.5) * 0.18 + Math.pow(fbm(u * 26, v * 1.6, 4, 61 + s), 3) * 0.16;   // salissures et coulures de pluie
       c = mul3(c, 1 - dirt - jointAt(u, v) * joint);
       return c;
     }, { srgb: true });
@@ -120,7 +121,7 @@ export function marbleMat({ color = '#f1ece2', vein = '#a39d94', band = '#6f6a66
   const clone = t => { const c = t.clone(); c.repeat.set(...repeat); c.needsUpdate = true; return c; };
   return new THREE.MeshPhysicalMaterial({
     map: clone(T.map), bumpMap: clone(T.bump), bumpScale: 1.0, roughness: 1, roughnessMap: clone(T.rmap),
-    sheen: 0.25, sheenRoughness: 0.7, sheenColor: new THREE.Color('#fff6ea'), specularIntensity: 0.6,
+    sheen: 0.2, sheenRoughness: 0.8, sheenColor: new THREE.Color('#fff6ea'), specularIntensity: 0.45,
   });
 }
 
@@ -146,11 +147,47 @@ export function leadRoofMat({ repeat = [6, 2] } = {}) {
     return { map, bump };
   });
   const clone = t => { const c = t.clone(); c.repeat.set(...repeat); c.needsUpdate = true; return c; };
-  return new THREE.MeshPhysicalMaterial({ map: clone(T.map), bumpMap: clone(T.bump), bumpScale: 1.5, metalness: 0.35, roughness: 0.55 });
+  return new THREE.MeshPhysicalMaterial({ map: clone(T.map), bumpMap: clone(T.bump), bumpScale: 1.5, metalness: 0.12, roughness: 0.72 });
+}
+
+/** ardoise (Normandie, Bretagne, Loire) : ardoises rectangulaires en rangs décalés, teintes variées, bord inférieur ombré */
+export function slateRoofMat({ color = '#4d545b', repeat = [6, 3] } = {}) {
+  const T = memo('slate' + color, () => {
+    const C = srgb(color), S = 512;
+    const cell = (u, v) => { const row = Math.floor(v * 14), fv = (v * 14) % 1, uu = u * 10 + (row % 2) * 0.5, col = Math.floor(uu), fu = uu - col; return { row, col, fu, fv }; };
+    const map = pixelTex(S, S, (u, v) => {
+      const c = cell(u, v), k = 0.78 + (hash2(c.col, c.row, 13) - 0.5) * 0.3 + fbm(u * 40, v * 40, 3, 6) * 0.12;
+      const edge = (c.fv > 0.88 ? 0.55 : 1) * (c.fu < 0.04 || c.fu > 0.96 ? 0.7 : 1), lichen = Math.pow(fbm(u * 5, v * 5, 4, 21), 4) * 0.8;
+      return mix3(mul3(C, k * edge), [0.55, 0.56, 0.42], lichen * 0.35);
+    }, { srgb: true });
+    const bump = pixelTex(S, S, (u, v) => { const c = cell(u, v), g = 0.35 + c.fv * 0.5 - (c.fv > 0.9 ? 0.5 : 0) - (c.fu < 0.04 || c.fu > 0.96 ? 0.2 : 0); return [g, g, g]; });
+    return { map, bump };
+  });
+  const clone = t => { const c = t.clone(); c.repeat.set(...repeat); c.needsUpdate = true; return c; };
+  return new THREE.MeshPhysicalMaterial({ map: clone(T.map), bumpMap: clone(T.bump), bumpScale: 1.6, roughness: 0.62, specularIntensity: 0.6 });
+}
+/** granit (Bretagne, Normandie, Mont-Saint-Michel) : grain moucheté, assises facultatives, lichens */
+export function graniteMat({ color = '#8f887c', dark = '#4f4a43', courses = 0, blocks = 0, joint = 0.12, repeat = [1, 1], rough = 0.82, s = 0 } = {}) {
+  const T = memo(`granite${color}${dark}${courses}${blocks}${joint}${s}`, () => {
+    const C = srgb(color), K = srgb(dark), S = 1024;
+    const jointAt = (u, v) => { if (!courses) return 0; const row = Math.floor(v * courses), fv = (v * courses) % 1, uu = u * blocks + (row % 2) * 0.5 + hash2(row, 0, s) * 0.3, fu = uu % 1, w = joint * 0.5; return Math.max(fv < w ? 1 - fv / w : 0, fu < w * 0.6 ? 1 - fu / (w * 0.6) : 0) > 0.3 ? 1 : 0; };
+    const blockTint = (u, v) => courses ? (hash2(Math.floor(u * blocks + (Math.floor(v * courses) % 2) * 0.5), Math.floor(v * courses), s + 3) - 0.5) * 0.16 : 0;
+    const map = pixelTex(S, S, (u, v) => {
+      const speck = vnoise(u * 700, v * 700, s + 1), mica = vnoise(u * 1400, v * 1400, s + 2) > 0.82 ? 0.12 : 0, big = fbm(u * 6, v * 6, 4, s + 4);
+      let c = mix3(C, K, clamp(speck * 0.55 + big * 0.35 - 0.2)); c = c.map(q => q * (0.92 + blockTint(u, v) + mica));
+      const lichen = Math.pow(fbm(u * 9, v * 9, 4, s + 7), 3), rust = Math.pow(fbm(u * 4, v * 14, 3, s + 9), 4);
+      c = mix3(c, [0.62, 0.62, 0.48], lichen * 0.35); c = mix3(c, [0.42, 0.32, 0.22], rust * 0.4);
+      return mix3(c, mul3(K, 0.6), jointAt(u, v) * 0.85);
+    }, { srgb: true });
+    const bump = pixelTex(S, S, (u, v) => { const g = 0.55 + (vnoise(u * 700, v * 700, s + 1) - 0.5) * 0.3 + (fbm(u * 30, v * 30, 3, s + 5) - 0.5) * 0.3 - jointAt(u, v) * 0.45; return [g, g, g]; });
+    return { map, bump };
+  });
+  const clone = t => { const c = t.clone(); c.repeat.set(...repeat); c.needsUpdate = true; return c; };
+  return new THREE.MeshPhysicalMaterial({ map: clone(T.map), bumpMap: clone(T.bump), bumpScale: 1.8, roughness: rough, specularIntensity: 0.4, sheen: 0.15, sheenColor: new THREE.Color('#e8e2d4') });
 }
 
 // ───────────────────────────── bois, tissus ─────────────────────────────
-export function woodMat({ color = '#5a3a22', dark = '#2c1a0e', repeat = [1, 1], rough = 0.45, clearcoat = 0.4 } = {}) {
+export function woodMat({ color = '#5a3a22', dark = '#2c1a0e', repeat = [1, 1], rough = 0.55, clearcoat = 0.2 } = {}) {
   const T = memo('wood' + color + dark, () => {
     const C = srgb(color), K = srgb(dark), S = 1024;
     const grain = (u, v) => { const w = fbm(u * 2, v * 18, 5, 41); return 0.5 + 0.5 * Math.sin((v * 40 + w * 9) * Math.PI); };
@@ -159,7 +196,7 @@ export function woodMat({ color = '#5a3a22', dark = '#2c1a0e', repeat = [1, 1], 
     return { map, bump };
   });
   const clone = t => { const c = t.clone(); c.repeat.set(...repeat); c.needsUpdate = true; return c; };
-  return new THREE.MeshPhysicalMaterial({ map: clone(T.map), bumpMap: clone(T.bump), bumpScale: 0.6, roughness: rough, clearcoat, clearcoatRoughness: 0.3 });
+  return new THREE.MeshPhysicalMaterial({ map: clone(T.map), bumpMap: clone(T.bump), bumpScale: 0.6, roughness: rough, clearcoat, clearcoatRoughness: 0.45 });
 }
 export function feltMat(color = '#3f5a2c', repeat = 3) {
   const C = srgb(color);
@@ -168,7 +205,7 @@ export function feltMat(color = '#3f5a2c', repeat = 3) {
     bump: pixelTex(512, 512, (u, v) => { const g = vnoise(u * 300, v * 300, 3); return [g, g, g]; }),
   }));
   const clone = t => { const c = t.clone(); c.repeat.set(repeat, repeat); c.needsUpdate = true; return c; };
-  return new THREE.MeshPhysicalMaterial({ map: clone(T.map), bumpMap: clone(T.bump), bumpScale: 0.8, roughness: 0.95, sheen: 1, sheenRoughness: 0.45, sheenColor: new THREE.Color(color).multiplyScalar(1.8) });
+  return new THREE.MeshPhysicalMaterial({ map: clone(T.map), bumpMap: clone(T.bump), bumpScale: 0.8, roughness: 0.95, sheen: 0.6, sheenRoughness: 0.55, sheenColor: new THREE.Color(color).multiplyScalar(1.8) });
 }
 /** enduit / plâtre peint (maisons miniatures), avec couleur par instance */
 export const plasterMat = () => new THREE.MeshPhysicalMaterial({ roughness: 0.85, sheen: 0.3, sheenColor: new THREE.Color('#fff') });

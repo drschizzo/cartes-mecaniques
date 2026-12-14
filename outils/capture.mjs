@@ -3,6 +3,8 @@
 //   node outils/capture.mjs stills <lieu> --times 6,12 [--cam x,y,z,tx,ty,tz] [--w 1280 --h 720 --pr 1]
 //   node outils/capture.mjs sheet <lieu> --n 12                  → planche contact
 //   node outils/capture.mjs video <lieu> --fps 30 --w 1920 --h 1080 [--from 0 --to D]
+//   node outils/capture.mjs audit <lieu> [--n 16 | --times …]   → contrôles géométriques (code de sortie 1 si erreur)
+//   node outils/capture.mjs zcheck <lieu> --debug raw [--n 8]    → détection du z-fighting (images zcheck-*.png)
 // Options : --settle n (rendus par image fixe, convergence du TRAA, défaut 8) · --q haute|moyenne|basse · --webgl (repli WebGL2)
 // Linux avec GPU : GPU=1 node outils/capture.mjs …
 // Images dans lieux/<lieu>/frames/.
@@ -31,12 +33,14 @@ else {
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, protocolTimeout: 0, args: ['--no-sandbox', '--ignore-gpu-blocklist', ...gpu] });
   const page = await browser.newPage();
   page.on('console', m => { if (['error', 'warn'].includes(m.type())) console.log('[page]', m.text()); });
-  page.on('pageerror', e => console.log('[page error]', e.message));
+  let loaded = false;
+  // une erreur avant `ready` : la page ne finira jamais de charger, on s'arrête tout de suite
+  page.on('pageerror', e => { console.log('[page error]', e.message); if (!loaded) { console.error('échec du chargement de la scène'); process.exit(3); } });
   await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
   const cam = arg('cam'), settle = +arg('settle', 8), q = arg('q'); const t0 = Date.now();
-  await page.goto(`http://localhost:${port}/lieux/${lieu}/?capture=1&w=${W}&h=${H}&pr=${PR}${cam ? '&cam=' + cam : ''}${q ? '&q=' + q : ''}${arg('debug') ? '&debug=' + arg('debug') : ''}${process.argv.includes('--webgl') || (process.platform === 'linux' && !process.env.GPU && !process.argv.includes('--webgpu')) ? '&webgl' : ''}`);
+  await page.goto(`http://localhost:${port}/lieux/${lieu}/?capture=1&w=${W}&h=${H}&pr=${PR}${cam ? '&cam=' + cam : ''}${q ? '&q=' + q : ''}${arg('debug') ? '&debug=' + arg('debug') : ''}${process.argv.includes('--webgl') || (process.platform === 'linux' && !process.env.GPU && !process.argv.includes('--webgpu')) ? '&webgl' : ''}`, { timeout: 0, waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.ready === true', { timeout: 0, polling: 200 });
-  console.log(`prêt en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  loaded = true; console.log(`prêt en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   const D = await page.evaluate('window.D');
   const shot = async (t, file) => { const s = Date.now(); await page.evaluate((t, n) => window.renderAt(t, n), t, settle); const c = await page.$('canvas'); await c.screenshot({ path: file }); return (Date.now() - s) / 1000; };
   if (mode === 'stills') {
@@ -47,6 +51,36 @@ else {
     const cols = 4, rows = Math.ceil(n / cols), sheet = path.join(out, 'sheet.png');
     spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...files.flatMap(f => ['-i', f]), '-filter_complex', `${files.map((_, i) => `[${i}]scale=480:-1[s${i}]`).join(';')};${files.map((_, i) => `[s${i}]`).join('')}xstack=inputs=${n}:layout=${files.map((_, i) => `${(i % cols)}*480_${Math.floor(i / cols)}*270`).join('|').replace(/(\d+)\*480/g, (m, a) => String(a * 480)).replace(/(\d+)\*270/g, (m, a) => String(a * 270))}`, sheet]);
     files.forEach(f => fs.rmSync(f)); console.log(`\n${sheet}`);
+  } else if (mode === 'audit') {
+    // contrôles géométriques sur n instants de la boucle (ou --times)
+    const n = +arg('n', 16), times = arg('times') ? arg('times').split(',').map(Number) : Array.from({ length: n }, (_, i) => +(i * D / n).toFixed(2));
+    const s = Date.now(), res = await page.evaluate((times, o) => window.audit(times, o), times, { penetration: !process.argv.includes('--sans-penetration') });
+    const errs = res.filter(r => r.gravite === 'erreur');
+    for (const r of res) console.log(`${r.gravite === 'erreur' ? '✗' : '!'} [${r.type}] ${r.quoi}${r.ou ? ' @ ' + r.ou.join(', ') : ''}\n    ${r.detail}  (t = ${r.times.slice(0, 8).join(', ')}${r.times.length > 8 ? '…' : ''})`);
+    fs.writeFileSync(path.join(out, 'audit.json'), JSON.stringify(res, null, 1));
+    console.log(`\n${errs.length} erreur(s), ${res.length - errs.length} avertissement(s) sur ${times.length} instants (${((Date.now() - s) / 1000).toFixed(0)} s) → ${path.join(out, 'audit.json')}`);
+    process.exitCode = errs.length ? 1 : 0;
+  } else if (mode === 'zcheck') {
+    // z-fighting : deux rendus bruts (sans TRAA ni post-production) avec un plan proche légèrement différent. La position
+    // des pixels ne bouge pas, seul l'arrondi de la profondeur change : les pixels qui changent sont des conflits de profondeur.
+    const n = +arg('n', 8), times = arg('times') ? arg('times').split(',').map(Number) : Array.from({ length: n }, (_, i) => +(i * D / n).toFixed(2));
+    if (arg('debug') !== 'raw') { console.error('zcheck se lance avec --debug raw'); process.exit(2); }
+    const c = await page.$('canvas'); let worst = 0;
+    for (const t of times) {
+      const fa = path.join(out, `z-a.png`), fb = path.join(out, `z-b.png`), fo = path.join(out, `zcheck-t${String(t).padStart(5, '0')}.png`);
+      await page.evaluate(() => window.setNear(0.05)); await page.evaluate(t => window.renderAt(t, 1), t); await c.screenshot({ path: fa });
+      await page.evaluate(() => window.setNear(0.0517)); await page.evaluate(t => window.renderAt(t, 1), t); await c.screenshot({ path: fb });
+      const thr = "geq=lum='if(gt(lum(X\\,Y)\\,18)\\,255\\,0)'";
+      const raw = spawnSync('ffmpeg', ['-loglevel', 'error', '-i', fa, '-i', fb, '-filter_complex', `[0][1]blend=all_mode=difference,format=gray,${thr}`, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 28 }).stdout;
+      let k = 0; for (const v of raw) if (v) k++;
+      const pct = 100 * k / raw.length; worst = Math.max(worst, pct);
+      const ov = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', fa, '-i', fb, '-filter_complex', `[0][1]blend=all_mode=difference,format=gray,${thr},dilation,dilation,format=gbrp,colorchannelmixer=rr=1:gg=0:bb=0:rg=0:rb=0:gr=0:gb=0:br=0:bg=0[m];[0]format=gbrp,eq=brightness=-0.15[base];[base][m]blend=all_mode=lighten`, fo]);
+      if (ov.status) console.log(String(ov.stderr));
+      console.log(`t = ${t} : ${k} pixel(s) en conflit (${pct.toFixed(3)} %) → ${fo}`);
+    }
+    for (const f of ['z-a.png', 'z-b.png']) fs.rmSync(path.join(out, f), { force: true });
+    console.log(worst > 0.02 ? `\nz-fighting détecté (pire : ${worst.toFixed(3)} %) : regarde les zones rouges des images zcheck-*.png` : '\naucun z-fighting notable');
+    process.exitCode = worst > 0.02 ? 1 : 0;
   } else if (mode === 'video') {
     const fps = +arg('fps', 30), from = +arg('from', 0), to = +arg('to', D), file = path.join(out, arg('out', 'film.mp4'));
     const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '17', '-preset', 'slow', file], { stdio: ['pipe', 'inherit', 'inherit'] });
