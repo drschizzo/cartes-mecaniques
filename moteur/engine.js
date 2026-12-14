@@ -313,6 +313,16 @@ export function setup({ duration = 30, background = '#0c0a08' } = {}) {
   const rt = new THREE.WebGLRenderTarget(W * PR, H * PR, { type: THREE.HalfFloatType, samples: 4 });
   composer = new EffectComposer(renderer, rt); composer.setPixelRatio(PR); composer.setSize(W, H);
   composer.addPass(new RenderPass(scene, camera));
+  // écrêtage des valeurs aberrantes (NaN, infini, éclats spéculaires) avant AO et bloom : sinon le bloom les étale à tout l'écran
+  composer.addPass(new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, maxL: { value: 24 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float maxL; varying vec2 vUv;
+      void main(){ vec4 c = texture2D(tDiffuse, vUv);
+        if (any(isnan(c.rgb)) || any(isinf(c.rgb))) c.rgb = vec3(0.);
+        float l = max(max(c.r, c.g), c.b); if (l > maxL) c.rgb *= maxL / l;
+        gl_FragColor = vec4(max(c.rgb, 0.), 1.); }`,
+  }));
   passes.gtao = new GTAOPass(scene, camera, W * PR, H * PR);
   passes.gtao.updateGtaoMaterial({ radius: 0.12, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 16 });
   passes.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });

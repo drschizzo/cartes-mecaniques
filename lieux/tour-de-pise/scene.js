@@ -323,7 +323,7 @@ mesh(new THREE.CylinderGeometry(RB * 0.55, RB * 0.55, HB, 48), woodMat({ color: 
   for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2 + 0.3, b = mesh(bellGeo, bm, bell); b.position.set(RB * 0.78 * Math.cos(a), HB * 0.42, -RB * 0.78 * Math.sin(a)); b.userData.bell = i; }
 }
 mesh(lathe([[0, 0], [RB * 1.12, 0], [RB * 1.15, 0.012], [RB * 1.15, 0.026], [RB * 1.08, 0.032], [0, 0.032]]), marble, bell).position.y = HB;
-mesh(new THREE.TorusGeometry(RB * 1.08, 0.004, 8, 96), steel(), bell).position.y = HB + 0.06;
+{ const rail = mesh(new THREE.TorusGeometry(RB * 1.08, 0.004, 8, 96), steel(), bell); rail.rotation.x = Math.PI / 2; rail.position.y = HB + 0.06; }
 for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, p = mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.03, 6), steel(), bell); p.position.set(RB * 1.08 * Math.cos(a), HB + 0.047, RB * 1.08 * Math.sin(a)); }
 mesh(new THREE.CylinderGeometry(RB, RB, 0.02, 48), marbleCore, bell).position.y = 0.01;
 const bellBells = bell.children.filter(c => c.userData.bell != null);
