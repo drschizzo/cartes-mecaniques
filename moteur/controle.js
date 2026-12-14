@@ -246,3 +246,49 @@ export function motion(D, { dt = 0.05 } = {}) {
   if (cam.acc[0] > 25) add('caméra', 'avertissement', 'à-coups', `variation de la rotation ${f(cam.acc[0])} °/s² (conseillé ≤ 25)`, cam.acc[1]);
   return { issues, stats: { engrenages: +worst.toFixed(3), regard: +cam.pan[0].toFixed(1), orbite: +cam.orbit[0].toFixed(1), acoups: +cam.acc[0].toFixed(1) } };
 }
+
+/**
+ * Causalité : chaque pièce qui bouge doit être menée par un mécanisme visible.
+ * Une pièce mobile (sa matrice locale change) est justifiée si son corps rigide (elle, ses enfants fixes, ses parents
+ * fixes jusqu'à la pièce mobile suivante) porte `userData.moteur` :
+ *   - un tableau d'Object3D (vérins, vis, crémaillères, pignons…) dont au moins un bouge pendant qu'elle bouge ;
+ *   - ou une chaîne qui nomme une cause naturelle ('vent', 'marée', 'courant'…).
+ * Les organes marqués `userData.mecanisme` (vérin, vis-mère, diaphragme, roue, régulateur…) sont eux-mêmes des
+ * mécanismes : leurs pièces bougent librement. Une pièce qui change d'échelle (« pousse ») est toujours une erreur.
+ */
+export function causes(D, { dt = 0.1 } = {}) {
+  const issues = [], add = (quoi, detail, times) => issues.push({ t: times[0], type: 'cause', gravite: 'erreur', quoi, ou: null, detail, times });
+  const objs = []; world.traverse(o => { if (o !== world) objs.push(o); });
+  const free = o => { for (let p = o; p && p !== world; p = p.parent) { const u = p.userData; if (u.N || u.scatter || u.decor || u.libre || u.mecanisme) return true; } return false; };
+  const state = o => { const a = Array.from(o.matrix.elements); if (o.isInstancedMesh) { const m = o.instanceMatrix.array; let h = 0; for (let i = 0; i < m.length; i += 3) h += m[i] * ((i % 97) + 1); a.push(h); } a.push(o.visible ? 1 : 0); return a; };
+  const prev = new Map(), moved = new Map(), scaled = new Map(), N = Math.floor(D / dt);
+  for (let i = 0; i <= N; i++) {
+    poseAt(i * dt); world.updateMatrixWorld(true);
+    for (const o of objs) {
+      const s = state(o), p = prev.get(o);
+      if (p && s.some((v, k) => Math.abs(v - p[k]) > 1e-5)) {
+        (moved.get(o) || moved.set(o, new Set()).get(o)).add(i);
+        if (!o.isInstancedMesh && p.sc && (Math.abs(o.scale.x - p.sc[0]) + Math.abs(o.scale.y - p.sc[1]) + Math.abs(o.scale.z - p.sc[2])) > 1e-5) (scaled.get(o) || scaled.set(o, []).get(o)).push(+(i * dt).toFixed(2));
+      }
+      s.sc = [o.scale.x, o.scale.y, o.scale.z]; prev.set(o, s);
+    }
+  }
+  const movers = new Set([...moved.keys()]);
+  const subMoves = new Map();   // un mécanisme « travaille » si une pièce de son sous-arbre bouge
+  const works = d => { if (subMoves.has(d)) return subMoves.get(d); const s = new Set(); d.traverse(c => { const m = moved.get(c); if (m) m.forEach(i => s.add(i)); }); subMoves.set(d, s); return s; };
+  const win = set => { const l = [...set].sort((a, b) => a - b), r = []; let a = l[0], b = l[0]; for (const i of l.slice(1)) { if (i - b > 2) { r.push([a, b]); a = i; } b = i; } r.push([a, b]); return r.map(([a, b]) => `${(a * dt - dt).toFixed(1)}–${(b * dt).toFixed(1)}`).join(', '); };
+  for (const [o, times] of scaled) if (!free(o)) add(nameOf(o), `change d'échelle (pousse) : rien de mécanique ne fait grandir une pièce. Fais-la sortir de son logement, se déplier ou pivoter, menée par un organe`, times.slice(0, 4));
+  for (const o of movers) {
+    if (free(o) || scaled.has(o)) continue;
+    const body = [o]; o.traverse(c => { if (c !== o) { let p = c.parent, ok = true; while (p && p !== o) { if (movers.has(p)) ok = false; p = p.parent; } if (ok && !movers.has(c)) body.push(c); } });
+    for (let p = o.parent; p && p !== world && !movers.has(p); p = p.parent) body.push(p);
+    const decl = body.find(b => b.userData.moteur)?.userData.moteur;
+    const ts = moved.get(o), when = win(ts);
+    if (!decl) { add(nameOf(o), `bouge (t ${when}) sans mécanisme déclaré : userData.moteur = [organes qui le mènent] ou une cause naturelle`, [[...ts][0] * dt]); continue; }
+    if (typeof decl === 'string') continue;
+    const drv = (Array.isArray(decl) ? decl : [decl]).map(works), near = i => drv.some(s => s.has(i) || s.has(i - 1) || s.has(i + 1));
+    const ok = [...ts].filter(near).length / ts.size;
+    if (ok < 0.8) add(nameOf(o), `bouge (t ${when}) mais son mécanisme (${(Array.isArray(decl) ? decl : [decl]).map(nameOf).join(', ')}) ne travaille que ${(ok * 100).toFixed(0)} % de ce temps`, [[...ts][0] * dt]);
+  }
+  return issues;
+}

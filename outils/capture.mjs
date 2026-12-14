@@ -77,6 +77,7 @@ else {
     const s = Date.now(), res = await page.evaluate((times, o) => window.audit(times, o), times, { penetration: !process.argv.includes('--sans-penetration') });
     const mo = await page.evaluate(() => window.motion());
     res.push(...mo.issues);
+    res.push(...await page.evaluate(() => window.causes()));
     console.log(`mouvement : engrenages ${mo.stats.engrenages} u/s au primitif · regard ${mo.stats.regard} °/s · orbite ${mo.stats.orbite} °/s · à-coups ${mo.stats.acoups} °/s²`);
     const errs = res.filter(r => r.gravite === 'erreur');
     for (const r of res) console.log(`${r.gravite === 'erreur' ? '✗' : '!'} [${r.type}] ${r.quoi}${r.ou ? ' @ ' + r.ou.join(', ') : ''}\n    ${r.detail}  (t = ${r.times.slice(0, 8).join(', ')}${r.times.length > 8 ? '…' : ''})`);

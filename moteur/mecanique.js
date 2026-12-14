@@ -76,7 +76,7 @@ export function gear({ N, m, thick = 0.04, hole, spokes = 5, mat, hubMat, axle =
     const jw = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), RUBY()); jw.position.y = thick + 0.024; g.add(jw);
   }
   g.userData = { N, m, rp, ra, thick }; g.name = `roue N${N}`;
-  g.userData.organe = true; return g;
+  g.userData.organe = true; g.userData.mecanisme = true; return g;
 }
 
 /**
@@ -165,7 +165,7 @@ export function crownGear({ N = 80, m = 0.0265, rIn, thick = 0.045, mat, screws 
   const w = new THREE.Mesh(plate(sh.shape, thick, { S, bevel: 0.004 }), mat); w.castShadow = w.receiveShadow = true; g.add(w);
   for (let i = 0; i < screws; i++) { const a = i * 2 * Math.PI / screws, s = screwHead(0.011, steel()); s.position.set((rIn + 0.025) * Math.cos(a), thick + 0.008, -(rIn + 0.025) * Math.sin(a)); s.rotation.y = a * 3.1; g.add(s); }
   g.userData = { N, m, rp: sh.rp, ra: sh.ra, thick, rIn }; g.name = `couronne N${N}`;
-  g.userData.organe = true; return g;
+  g.userData.organe = true; g.userData.mecanisme = true; return g;
 }
 
 /**
@@ -183,7 +183,7 @@ export function iris({ r, n = 6, mat, thick = 0.016, y = -0.004 }) {
   }
   group.userData.set = k => blades.forEach(h => { const d = (r + 0.1) * k, a = h.userData.dir; h.position.x = d * Math.cos(a); h.position.z = -d * Math.sin(a); });
   group.userData.set(0); group.name = 'diaphragme';
-  group.userData.organe = true; return group;
+  group.userData.organe = true; group.userData.mecanisme = true; return group;
 }
 
 /** trappe rectangulaire à deux vantaux qui glissent sous la carte (axe x local) ; set(k) 0 fermée → 1 ouverte */
@@ -197,7 +197,7 @@ export function slidingDoors({ w, d, mat, thick = 0.016, y = -0.004 }) {
     group.add(m); leaves.push([m, s]);
   }
   group.userData.set = k => leaves.forEach(([m, s]) => { m.position.x = s * (w / 2 + 0.08) * k; }); group.name = 'trappe';
-  group.userData.organe = true; return group;
+  group.userData.organe = true; group.userData.mecanisme = true; return group;
 }
 
 /**
@@ -219,7 +219,7 @@ export function shutter({ r, w, d, mat, thick = 0.012, y = -0.004, S, travel, ra
   // deux glissières d'acier sous les bords de la plaque, sur toute la course (cachées sous la carte)
   for (const s of [-1, 1]) { const rail = new THREE.Mesh(rbox(travel + w, 0.008, 0.02, 0.003), railMat); rail.position.set(travel / 2, y0 - 0.004, s * (d / 2 - 0.03)); g.add(rail); }
   g.userData.set = k => { leaf.position.x = travel * k; }; g.name = 'rideau';
-  g.userData.organe = true; return g;
+  g.userData.organe = true; g.userData.mecanisme = true; return g;
 }
 
 /** puits cylindrique ou rectangulaire sous une ouverture de la carte : parois d'acier bleui, fond */
@@ -253,12 +253,13 @@ export function racks({ r, depth = 3.8, angles, m = 0.0265 }) {
 /** pignons du plateau qui roulent sur les crémaillères ; set(dy) : déplacement vertical du plateau → rotation */
 export function rackPinions({ r, angles, m = 0.0265, parent, y = -0.1 }) {
   const rp = m * 6, list = angles.map(a => {
-    const holder = new THREE.Group(); holder.rotation.y = a; holder.position.y = y; holder.userData.organe = true; parent.add(holder);
+    const holder = new THREE.Group(); holder.rotation.y = a; holder.position.y = y; holder.userData.organe = true; holder.userData.mecanisme = true; parent.add(holder);
     const axis = new THREE.Group(); axis.position.x = r - 0.08 - rp; axis.rotation.x = Math.PI / 2; holder.add(axis);
     const p = gear({ N: 12, m, thick: 0.06, mat: steel(), axle: false }); p.position.y = -0.03; axis.add(p);
     const arm = new THREE.Mesh(rbox(r * 0.6, 0.05, 0.05, 0.008), bluedSteel()); arm.position.set(r * 0.55, 0.05, 0); arm.castShadow = true; holder.add(arm);
     return p;
   });
+  (parent.userData.moteur ||= []).push(...list.map(p => p.parent.parent));   // le plateau est mené par ses pignons
   return { set: dy => list.forEach(p => { p.rotation.y = dy / rp; }) };
 }
 
@@ -293,7 +294,7 @@ export function governor({ h = 0.24, mat = brass(), steelMat = steel(), ball = g
     sleeve.position.y = ys;
   };
   g.userData.set(0, 0);
-  g.userData.organe = true; return g;
+  g.userData.organe = true; g.userData.mecanisme = true; return g;
 }
 
 /**
@@ -320,7 +321,7 @@ export function balance({ r = 0.12, mat = gilt(), bridgeMat = steel({ kind: 'lin
   m(new THREE.CylinderGeometry(0.012, 0.012, 0.006, 24), gilt()).position.y = 0.077;
   m(new THREE.SphereGeometry(0.006, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), RUBY()).position.y = 0.08;
   g.userData.set = phase => { wheel.rotation.y = Math.sin(phase * Math.PI * 2) * 2.4; };
-  g.userData.organe = true; return g;
+  g.userData.organe = true; g.userData.mecanisme = true; return g;
 }
 
 // ═══════════════ mouvements intermittents, vis, vérins : ce qui assemble un monument pièce à pièce ═══════════════
@@ -379,7 +380,7 @@ export function genevaDrive({ n = 6, C = 0.3, thick = 0.02, mat = steel(), starM
   g.userData = { C, n, driver, star, Rc, Rs };
   g.userData.set = u => { driver.rotation.y = 2 * Math.PI * (u - 0.5); star.rotation.y = genevaAngle(u, n); };
   g.userData.set(0);
-  g.userData.organe = true; return g;
+  g.userData.organe = true; g.userData.mecanisme = true; return g;
 }
 
 /**
@@ -393,7 +394,7 @@ export function leadScrew({ r = 0.012, h = 0.5, pitch = 0.012, mat = steel({ kin
   for (let i = 0; i <= turns * seg; i++) { const a = i / seg * Math.PI * 2; pts.push(new THREE.Vector3(r * 0.86 * Math.cos(a), i / seg * pitch, -r * 0.86 * Math.sin(a))); }
   const thread = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), Math.ceil(turns * seg), r * 0.2, 6), mat); thread.castShadow = true; g.add(thread);
   g.userData = { pitch, h }; g.userData.set = lift => { g.rotation.y = 2 * Math.PI * lift / pitch; };
-  g.userData.organe = true; return g;
+  g.userData.organe = true; g.userData.mecanisme = true; return g;
 }
 
 /**
@@ -427,7 +428,7 @@ export function jack({ dMin, dMax, len, rodLen, r = 0.0045, mat = steel({ kind: 
     sleeves.forEach((sl, i) => { sl.position.y = x * (i + 1) / n; });
     rod.position.y = d - R / 2; e1.position.y = d;
   };
-  g.userData.organe = true; return g;
+  g.userData.organe = true; g.userData.mecanisme = true; return g;
 }
 
 /**
@@ -468,7 +469,7 @@ export function umbrella({ r0, r1, h, n = 16, matFor, from, uv = [1, 1], screwMa
   let dMin = Infinity, dMax = 0; for (let i = 0; i <= 8; i++) { const d = span(i / 8); dMin = Math.min(dMin, d); dMax = Math.max(dMax, d); }
   gores.forEach(() => { const j = jack({ dMin, dMax, r: Math.max(0.0025, r0 * 0.008) }); g.add(j); jacks.push(j); });
   g.userData.top = h * 0.92; g.userData.screw = scr; g.userData.set(1);
-  g.userData.organe = true; return g;
+  g.userData.organe = true; g.userData.mecanisme = true; return g;
 }
 
 /**
@@ -481,6 +482,7 @@ export function jackBetween(parent, A, anchor, pose, { r = 0.004, samples = 9, .
   let dMin = Infinity, dMax = 0;
   for (let i = 0; i < samples; i++) { pose(i / (samples - 1)); const d = at().distanceTo(A); dMin = Math.min(dMin, d); dMax = Math.max(dMax, d); }
   const j = jack({ dMin, dMax, r, ...o }); parent.add(j);
-  j.userData.eyes[1].userData.range = [anchor.parent];   // l'œil haut se loge dans la chape de la pièce menée
+  j.userData.eyes[1].userData.range = [anchor.parent];
+  (anchor.userData.moteur ||= []).push(j);   // la pièce menée déclare son vérin (contrôle de causalité)   // l'œil haut se loge dans la chape de la pièce menée
   return { jack: j, update: () => j.userData.set(A, at()) };
 }

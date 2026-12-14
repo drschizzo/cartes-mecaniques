@@ -521,7 +521,7 @@ const hull = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, Math.PI * 0.42,
 const boats = [];
 for (const [x, z, ry, ph] of [[-3.9, 0.95, 0.4, 0], [-5.5, 0.12, -0.3, 0.3], [2.6, 0.55, 2.6, 0.6], [-0.95, -1.75, 1.2, 0.15], [1.7, -1.0, -0.6, 0.8], [-6.9, -0.6, 0.9, 0.45]]) {
   if (map.landAt(x, z) > 0.2 || map.inHole(x, z, 0.3)) continue;
-  const b = new THREE.Group(); b.position.set(x, 0, z); world.add(b); b.name = 'bisquine'; b.userData.ancre = true;
+  const b = new THREE.Group(); b.position.set(x, 0, z); world.add(b); b.name = 'bisquine'; b.userData.ancre = true; b.userData.moteur = 'marée';
   mesh(hull, hullMat, b); mesh(bevelBox(0.07, 0.003, 0.02, { r: 0.001 }), woodMat({ color: '#8a6a48', dark: '#4a3420', repeat: [3, 1] }), b, { y: 0.018 });
   for (const [mx, mh, sw] of [[0.016, 0.075, 0.034], [-0.014, 0.06, 0.026]]) {
     mesh(bevelCylinder(0.0012, mh, { b: 0.0004, seg: 8 }), hullMat, b, { x: mx, y: 0.019 });
@@ -580,7 +580,7 @@ const MILL = { x: 1.25, z: 3.75 };
 const mill = new THREE.Group(); mill.position.set(MILL.x, map.heightAt(MILL.x, MILL.z) - 0.004, MILL.z); mill.name = 'moulin de Moidrey'; world.add(mill);
 mesh(lathe([[0, 0.085], [0.022, 0.085], [0.026, 0.06], [0.031, 0.0], [0, 0]], 40), wallMat2, mill);
 mesh(lathe([[0, 0.12], [0.004, 0.117], [0.027, 0.085], [0.024, 0.085], [0, 0.085]], 40), slateS, mill);
-const sails = new THREE.Group(); sails.position.set(0.0, 0.092, 0.03); mill.add(sails);
+const sails = new THREE.Group(); sails.position.set(0.0, 0.092, 0.03); mill.add(sails); sails.userData.moteur = 'vent';
 mesh(bevelCylinder(0.004, 0.012, { b: 0.001, seg: 16 }), woodMat({ color: '#5a4430' }), sails).rotation.x = Math.PI / 2;
 for (let k = 0; k < 4; k++) { const arm = new THREE.Group(); arm.rotation.z = k * Math.PI / 2; sails.add(arm); mesh(bevelBox(0.003, 0.075, 0.002, { r: 0.0007 }), woodMat({ color: '#5a4430' }), arm, { y: 0.0375, z: 0.012 }); mesh(bevelBox(0.016, 0.058, 0.0012, { r: 0.0004 }), sailMat, arm, { x: 0.0095, y: 0.045, z: 0.012 }); }
 // le phare de Granville, sur la pointe du Roc
@@ -605,7 +605,7 @@ const dialArt = art((g, K) => {
   engrave.circleText(g, K, 0.1, ' AESTVS · MARIS · ', 0.022); engrave.rose(g, K, 0.06, 8);
 }, 0.25);
 const dialSpot = freeSpot([[3.35, 2.95], [3.0, 3.0], [2.6, 3.0], [3.4, 2.5], [1.9, 3.05]], 0.27);
-const dial = new THREE.Group(); dial.name = 'cadran des marées'; if (dialSpot) { dial.position.set(dialSpot[0], 0, dialSpot[1]); world.add(dial); }
+const dial = new THREE.Group(); dial.name = 'cadran des marées'; dial.userData.mecanisme = true; if (dialSpot) { dial.position.set(dialSpot[0], 0, dialSpot[1]); world.add(dial); }
 mesh(bevelCylinder(0.045, 0.004, { b: 0.0015, seg: 48 }), steel(), dial);
 mesh(bevelCylinder(0.02, 0.03, { b: 0.002, seg: 32 }), steel(), dial, { y: 0.004 });
 mesh(plate(new THREE.Shape().absarc(0, 0, 0.245, 0, Math.PI * 2, false), 0.008, { bevel: 0.002, S: 0.25, curve: 64 }), dialArt, dial, { y: 0.034 });

@@ -187,7 +187,8 @@ const tiltJacks = [-0.17, 0.17].map(x => { const an = new THREE.Object3D(); an.p
 y += 0.066;
 const towerRings = [], H0 = 0.52, HG6 = 0.3, RB = Rt * 0.62;
 mesh(stoneCylinder(Rt * 0.98, H0, { unit: 0.5 }), marbleWall, towerTilt, { y });
-towerRings.push(new RingColonnade({ parent: towerTilt, y0: y, n: 15, rCol: Rt * 0.985 + 0.012, colR: 0.026, h: H0 - 0.01, rise: 0.022, thick: 0.02, rIn: Rt * 0.8, mat: marble }));
+// colonnes engagées du rez-de-chaussée : fixes (collées au mur, aucune tige ne pourrait se voir)
+towerRings.push(new RingColonnade({ parent: towerTilt, y0: y, n: 15, rCol: Rt * 0.985 + 0.012, colR: 0.026, h: H0 - 0.01, rise: 0.022, thick: 0.02, rIn: Rt * 0.8, mat: marble, fixed: true }));
 y += H0; mesh(corniceGeo(Rt * 0.6, Rt * 1.075), marble, towerTilt, { y }); y += 0.04;
 const doorList = [];
 for (let k = 0; k < 6; k++) {
@@ -207,12 +208,20 @@ for (let i = 0; i < 6; i++) {
   const A = archGeo(2 * RB * Math.sin(0.2) * 1.02, 0.03, 0.022), aa = i * Math.PI / 3;
   mesh(A.g, marble, bell, { x: RB * Math.cos(0.2) * Math.sin(aa), y: HB - A.H, z: RB * Math.cos(0.2) * Math.cos(aa), ry: aa });
 }
-mesh(new THREE.CylinderGeometry(RB * 0.55, RB * 0.55, HB, 48), darkWood, bell, { y: HB / 2 });
-// jougs : une poutre de chêne du noyau au mur pour chaque cloche (elles y sont suspendues)
-instances(bevelBox(RB * 0.47, 0.014, 0.018), darkWood, Array.from({ length: 7 }, (_, i) => { const a = i / 7 * Math.PI * 2 + 0.3, r = RB * 0.765; return [r * Math.cos(a), HB * 0.62 + 0.007, -r * Math.sin(a), a]; }), bell);
-const bells = [];
+// la chambre monte sur une vis-mère centrale qui tourne dans un écrou au sol de la dernière galerie ; un palier
+// d'acier bleui porte les jougs autour de la vis
+const bellScrew = leadScrew({ r: 0.03, h: HB + 0.33, pitch: 0.03 }); bellScrew.position.y = -0.34; bell.add(bellScrew); bell.userData.moteur = [bellScrew];
+mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.03, 32), bluedSteel(), bell, { y: HB * 0.62 + 0.007 });
+// jougs : une poutre de chêne du palier au mur pour chaque cloche (elles y sont suspendues)
+instances(bevelBox(RB - 0.057, 0.014, 0.018), darkWood, Array.from({ length: 7 }, (_, i) => { const a = i / 7 * Math.PI * 2 + 0.3, r = (0.045 + RB - 0.012) / 2; return [r * Math.cos(a), HB * 0.62 + 0.007, -r * Math.sin(a), a]; }), bell);
+const bells = [], bellJacks = [];
 { const bg = lathe([[0, 0.058], [0.004, 0.058], [0.004, 0.05], [0.012, 0.048], [0.017, 0.042], [0.018, 0.03], [0.024, 0.014], [0.03, 0.006], [0.028, 0], [0, 0]], 32), bm = bronze();
-  for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2 + 0.3, piv = new THREE.Group(); piv.position.set(RB * 0.78 * Math.cos(a), HB * 0.62, -RB * 0.78 * Math.sin(a)); piv.rotation.y = a; bell.add(piv); mesh(bg, bm, piv, { y: -0.06 }); bells.push(piv); } }
+  const lever = new THREE.CylinderGeometry(0.0016, 0.0016, 0.062, 8); lever.rotateX(Math.PI / 2); lever.translate(0, 0, 0.031);
+  for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2 + 0.3, piv = new THREE.Group(); piv.position.set(RB * 0.78 * Math.cos(a), HB * 0.62, -RB * 0.78 * Math.sin(a)); piv.rotation.y = a; bell.add(piv); mesh(bg, bm, piv, { y: -0.06 }); bells.push(piv);
+    // chaque cloche est mise en branle par une tige qui tire sur un levier de son axe
+    mesh(lever, steel(), piv); const an = new THREE.Object3D(); an.position.set(0, 0, 0.06); piv.add(an);
+    const A = new THREE.Vector3(piv.position.x + 0.06 * Math.sin(a), 0.023, piv.position.z + 0.06 * Math.cos(a));
+    bellJacks.push(jackBetween(bell, A, an, k => { piv.rotation.x = (2 * k - 1) * 0.36; }, { r: 0.0018 })); piv.rotation.x = 0; } }
 mesh(lathe([[0, 0.032], [RB * 1.08, 0.032], [RB * 1.15, 0.026], [RB * 1.15, 0.012], [RB * 1.12, 0], [0, 0]]), marble, bell, { y: HB });
 { const rail = mesh(new THREE.TorusGeometry(RB * 1.08, 0.004, 8, 96), iron(), bell); rail.rotation.x = Math.PI / 2; rail.position.y = HB + 0.07;
   instances(new THREE.CylinderGeometry(0.003, 0.003, 0.04, 6), iron(), Array.from({ length: 28 }, (_, i) => [RB * 1.08 * Math.cos(i / 28 * 6.283), HB + 0.052, RB * 1.08 * Math.sin(i / 28 * 6.283)]), bell); }
@@ -228,7 +237,7 @@ const baptPinions = rackPinions({ r: BAPT.r, angles: BRACKS, parent: baptLift })
 const baptRings = []; let yb = 0.008;
 mesh(lathe([[0, 0.05], [Rb * 1.02, 0.05], [Rb * 1.02, 0.025], [Rb * 1.055, 0.025], [Rb * 1.055, 0], [0, 0]]), marble, baptLift, { y: yb }); yb += 0.05;
 mesh(stoneCylinder(Rb, 0.42, { unit: 0.5 }), striped, baptLift, { y: yb });
-baptRings.push(new RingColonnade({ parent: baptLift, y0: yb, n: 20, rCol: Rb + 0.012, colR: 0.02, h: 0.4, rise: 0.02, thick: 0.02, rIn: Rb * 0.8, mat: marble, phase: Math.PI / 20 }));
+baptRings.push(new RingColonnade({ parent: baptLift, y0: yb, n: 20, rCol: Rb + 0.012, colR: 0.02, h: 0.4, rise: 0.02, thick: 0.02, rIn: Rb * 0.8, mat: marble, phase: Math.PI / 20, fixed: true }));
 mesh(bevelBox(0.02, 0.2, 0.1), bronze(), baptLift, { x: Rb + 0.014, y: yb + 0.1 });     // portail, face à la cathédrale
 yb += 0.42; mesh(corniceGeo(Rb * 0.6, Rb * 1.06, 0.035), marble, baptLift, { y: yb }); yb += 0.035;
 mesh(stoneCylinder(Rb * 0.9, 0.24, { unit: 0.4 }), marbleCore, baptLift, { y: yb });
@@ -251,7 +260,7 @@ const coneTop = Rb * 0.42, coneH = 0.36;
 // rabattent ; la calotte et la statue montent d'abord sur la vis jusqu'au sommet
 const umb = umbrella({ r0: Rb * 0.9, r1: coneTop, h: coneH, n: 16, matFor: a => Math.cos(a) > 0 ? tiles : lead, uv: [0.5, 2] }); dome.add(umb);
 // la calotte attend à mi-hauteur sur la vis, au-dessus des vérins, et monte au sommet avant que les fuseaux se ferment
-const cap = new THREE.Group(); dome.add(cap); cap.name = 'calotte'; cap.userData.range = [umb.userData.screw];
+const cap = new THREE.Group(); dome.add(cap); cap.name = 'calotte'; cap.userData.range = [umb.userData.screw]; cap.userData.moteur = [umb.userData.screw];
 mesh(domeGeo(coneTop * 1.02, 0.13, { lantern: 0.3 }), lead, cap);
 mesh(lathe([[0, 0.09], [0.012, 0.09], [0.02, 0.05], [0.03, 0.02], [0.03, 0], [0, 0]], 24), bronze(), cap, { y: 0.12 });
 const SINK_B = yb + coneH + 0.27;
@@ -263,6 +272,7 @@ mesh(bevelBox(DUOMO.w - 0.03, 0.06, DUOMO.d - 0.03), oldBrass({ kind: 'linear' }
 mesh(bevelBox(DUOMO.w - 0.1, 0.008, DUOMO.d - 0.1), feltMat('#4a6430', 6), duomoLift, { y: 0.004 });
 // quatre vis-mères filetées portent le plateau (visibles dans la trappe pendant la montée)
 const screws = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => { const v = leadScrew({ r: 0.035, h: 1.6, pitch: 0.05 }); v.position.set(sx * (DUOMO.w / 2 - 0.12), -1.66, sz * (DUOMO.d / 2 - 0.12)); duomoLift.add(v); return v; });
+duomoLift.userData.moteur = screws;   // le plateau monte sur ses quatre vis-mères
 const duomo = new THREE.Group(); duomo.position.y = 0.008; duomoLift.add(duomo);
 const XF = -1.3, XC = 0.42, XE = 1.0, NAVE_W = 0.34, AISLE_W = 0.2, NAVE_H = 0.62, AISLE_H = 0.38, TR_W = 0.36, TR_H = 0.56, TR_L = 0.7, naveLen = XE - XF;
 mesh(stoneBox(naveLen, NAVE_H, NAVE_W, 0.5), striped, duomo, { x: (XF + XE) / 2 });
@@ -314,7 +324,7 @@ for (const s of [-1, 1]) {
 // coupole elliptique sur tambour à colonnettes
 const cupola = new THREE.Group(); cupola.position.set(XC, NAVE_H + 0.04, 0); duomo.add(cupola); cupola.name = 'coupole';
 mesh(stoneCylinder(0.15, 0.1, { unit: 0.4, seg: 48 }), striped, cupola);
-const drumCols = new RingColonnade({ parent: cupola, y0: 0, n: 24, rCol: 0.155, colR: 0.006, h: 0.1, rise: 0.005, thick: 0.008, rIn: 0.1, mat: marble });
+const drumCols = new RingColonnade({ parent: cupola, y0: 0, n: 24, rCol: 0.155, colR: 0.006, h: 0.1, rise: 0.005, thick: 0.008, rIn: 0.1, mat: marble, fixed: true });
 mesh(corniceGeo(0.08, 0.17, 0.02), marble, cupola, { y: 0.1 });
 mesh(domeGeo(0.155, 0.17, { lantern: 0.25 }), lead, cupola, { y: 0.12 }).scale.set(1.18, 1, 1);
 mesh(lathe([[0, 0.07], [0.02, 0.07], [0.025, 0.05], [0.03, 0.03], [0.03, 0], [0, 0]], 16), marble, cupola, { y: 0.29 });
@@ -324,7 +334,7 @@ const sideArcades = [];
 for (const s of [-1, 1]) {
   const L = XC - TR_W / 2 - XF - 0.04, x0 = XF + 0.02 + L / 2, ry = s > 0 ? 0 : Math.PI;
   sideArcades.push(new LineArcade({ parent: duomo, x0, y0: 0, z0: s * (NAVE_W / 2 + AISLE_W * 2 + 0.006), length: L, n: 10, colR: 0.011, h: AISLE_H - 0.03, rise: 0.015, thick: 0.014, mat: marble, ry, depthIn: 0.05 }));
-  sideArcades.push(new LineArcade({ parent: duomo, x0, y0: AISLE_H + 0.112, z0: s * (NAVE_W / 2 + 0.006), length: L, n: 12, colR: 0.006, h: NAVE_H - AISLE_H - 0.13, rise: 0.01, thick: 0.01, mat: marble, ry, depthIn: 0.04 }));
+  sideArcades.push(new LineArcade({ parent: duomo, x0, y0: AISLE_H + 0.112, z0: s * (NAVE_W / 2 + 0.006), length: L, n: 12, colR: 0.006, h: NAVE_H - AISLE_H - 0.13, rise: 0.01, thick: 0.01, mat: marble, ry, depthIn: 0 }));   // arcature aveugle, fixe
 }
 // façade : arcature aveugle à trois portails, puis quatre étages de loggias qui sortent du mur
 const facade = new THREE.Group(); facade.position.x = XF - 0.03; duomo.add(facade); facade.name = 'façade';
@@ -334,7 +344,8 @@ mesh(gableWallGeo(FW, 0.2, 0.06), striped, facade, { x: 0.03, y: AISLE_H });
 mesh(stoneBox(0.06, NAVE_H - AISLE_H + 0.02, NAVE_W + 0.04, 0.5), striped, facade, { x: 0.03, y: AISLE_H });
 mesh(gableWallGeo(NAVE_W + 0.08, 0.13, 0.06), striped, facade, { x: 0.03, y: NAVE_H });
 for (const [z, w, h] of [[0, 0.1, 0.2], [-0.3, 0.07, 0.15], [0.3, 0.07, 0.15]]) mesh(bevelBox(0.012, h, w), bronze(), facade, { x: -0.004, y: h / 2 + 0.02, z });
-const tier = (y0, length, n, h, colR) => new LineArcade({ parent: facade, x0: 0, y0, z0: 0, length, n, colR, h, rise: 0.007, thick: 0.01, mat: marble, ry: -Math.PI / 2, depthIn: 0.06 });
+// les loggias se tiennent à 2 cm devant le mur ; rentrées dedans pendant la montée, leurs tiges les poussent dehors
+const tier = (y0, length, n, h, colR) => new LineArcade({ parent: facade, x0: -0.02, y0, z0: 0, length, n, colR, h, rise: 0.007, thick: 0.01, mat: marble, ry: -Math.PI / 2, depthIn: 0.08 });
 const facadeTiers = [
   new LineArcade({ parent: facade, x0: 0, y0: 0, z0: 0, length: FW - 0.02, n: 7, colR: 0.014, h: AISLE_H - 0.03, rise: 0.018, thick: 0.018, mat: marble, ry: -Math.PI / 2, depthIn: 0.0 }),
     // étages empilés sans chevauchement ; les deux derniers tiennent dans le pignon (largeur du pignon à leur sommet)
@@ -353,6 +364,9 @@ const campoDoors = slidingDoors({ w: CAMPO.w, d: CAMPO.d, mat: oldBrass({ kind: 
 { const w = well({ w: CAMPO.w, d: CAMPO.d, depth: 1.0 }); w.position.set(CAMPO.x, 0, CAMPO.z); world.add(w); }
 const campoLift = new THREE.Group(); campoLift.position.set(CAMPO.x, 0, CAMPO.z); world.add(campoLift); campoLift.name = 'Camposanto';
 mesh(bevelBox(CAMPO.w - 0.04, 0.06, CAMPO.d - 0.04), oldBrass({ kind: 'linear' }), campoLift, { y: -0.03 });
+// six vis-mères sous le plateau (comme la cathédrale) : on les voit tourner dans la trappe pendant la montée
+const campoScrews = [-1.2, 0, 1.2].flatMap(x => [-1, 1].map(sz => { const v = leadScrew({ r: 0.03, h: 0.5, pitch: 0.05 }); v.position.set(x, -0.56, sz * (CAMPO.d / 2 - 0.12)); campoLift.add(v); return v; }));
+campoLift.userData.moteur = campoScrews;
 const CL = CAMPO.w - 0.22, CD = CAMPO.d - 0.2, CH = 0.2, CT = 0.035, CG = 0.13;        // longueur, largeur, hauteur, épaisseur des murs, galerie
 const campoRoofs = [], campoJacks = [];
 {
@@ -458,7 +472,7 @@ const deckGeo = bevelBox(0.05, 0.004, 0.016), sailGeo = new THREE.PlaneGeometry(
 const hullMat = woodMat({ color: '#6a4228', dark: '#3a2414', repeat: [2, 1] }), sailMat = new THREE.MeshPhysicalMaterial({ color: '#efe4cc', roughness: 0.9, side: THREE.DoubleSide, sheen: 0.3 });
 const SEGS = [0.05, ...BRIDGES, 0.9].flatMap((k, i, a) => i ? [[a[i - 1] + (i > 1 ? 0.018 : 0), k - (i < a.length - 1 ? 0.018 : 0)]] : []);
 for (const [k0, k1, ph] of [...SEGS.map((s, i) => [...s, i * 0.37]), [SEGS[0][0], SEGS[0][1], 0.55], [SEGS.at(-1)[0], SEGS.at(-1)[1], 0.8]]) {
-  const b = new THREE.Group(); world.add(b); b.name = 'bateau'; b.userData.ancre = true;
+  const b = new THREE.Group(); world.add(b); b.name = 'bateau'; b.userData.ancre = true; b.userData.moteur = 'vent';
   mesh(hull, hullMat, b, { y: 0 }); mesh(deckGeo, hullMat, b, { y: 0.004 });
   const mast = mesh(bevelCylinder(0.0012, 0.05, { seg: 6 }), hullMat, b, { y: 0.005 });
   const sail = mesh(sailGeo, sailMat, b, { x: -0.006, y: 0.032 }); sail.rotation.y = Math.PI / 2 + 0.3; sail.castShadow = true;
@@ -496,26 +510,23 @@ onUpdate(t => {
   towerHinge.rotation.x = TILT * tilt(t); tiltJacks.forEach(j => j.update());
   // la galerie j (en partant du haut) est sortie au cran j + 1 : elle déploie ses colonnes pendant l'arrêt qui suit
   for (let j = 0; j < 6; j++) towerRings[6 - j].deploy(smooth((U - (j + 0.69)) / 0.5));
-  towerRings[0].deploy(smooth((U - 7.69) / 0.3));
-  const b = bT(t); bell.position.y = yBell - (HB + 0.02) * (1 - b);
+  const b = bT(t); bell.position.y = yBell - (HB + 0.02) * (1 - b); bellScrew.userData.set(bell.position.y);
   const swing = ease(t, 25.0, 26.0) * (1 - ease(t, 29.4, 30.4));
-  bells.forEach((p, i) => { p.rotation.x = swing * Math.sin(t * 3.4 + i * 1.3) * 0.35; });
+  bells.forEach((p, i) => { p.rotation.x = swing * Math.sin(t * 3.4 + i * 1.3) * 0.35; }); bellJacks.forEach(j => j.update());
   // le baptistère : la calotte monte sur la vis, puis les seize fuseaux se rabattent
   baptIris.userData.set(oB(t));
   const by = -SINK_B * (1 - lB(t)); baptLift.position.y = by; baptPinions.set(by);
   baptRings.forEach(r => r.deploy(smooth((r.y0 + by + 0.3) / 0.25)));
-  gables.scale.y = Math.max(0.001, smooth((yGables + by) / 0.2));
-  const kc = capT(t); cap.position.y = coneH * lerp(0.52, 1, kc); cap.rotation.y = -(1 - kc) * 5;
+  const kc = capT(t); cap.position.y = coneH * lerp(0.52, 1, kc);
   umb.userData.set(umbT(t));
+  { const sc = umb.userData.screw; sc.rotation.y += 2 * Math.PI * cap.position.y / sc.userData.pitch * 0.25; }   // la vis tourne aussi pendant que la calotte monte
   // la cathédrale : vis-mères, toits rabattus par leurs vérins, coupole, loggias
   doors.userData.set(oD(t));
   const dy = -SINK_D * (1 - lD(t)); duomoLift.position.y = dy; screws.forEach((v, i) => v.userData.set(dy * (i % 2 ? 1 : -1)));
   setRoofs(roofT(t)); roofJacks.forEach(j => j.update());
-  drumCols.deploy(smooth((dy + 0.5) / 0.3));
-  const f = facT(t); facadeTiers.forEach((ft, i) => { if (i) ft.g.scale.y = Math.max(0.001, smooth(f * 5 - (i - 1) * 0.9)); });
-  sideArcades.forEach(sa => sa.deploy(smooth((dy + 0.6) / 0.4)));
+  const f = facT(t); facadeTiers.forEach((ft, i) => { if (i) ft.deploy(smooth(f * 5 - (i - 1) * 0.9)); });
   // le Camposanto
-  campoDoors.userData.set(oC(t)); campoLift.position.y = -SINK_C * (1 - lC(t));
+  campoDoors.userData.set(oC(t)); const cy = -SINK_C * (1 - lC(t)); campoLift.position.y = cy; campoScrews.forEach((v, i) => v.userData.set(cy * (i % 2 ? 1 : -1)));
   setCampoRoofs(rC(t)); campoJacks.forEach(j => j.update());
 });
 

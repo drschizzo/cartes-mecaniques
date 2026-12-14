@@ -221,6 +221,7 @@ export function run({ duration } = {}) {
   // contrôles (outils/capture.mjs audit | zcheck)
   window.audit = async (times, o) => { const { audit, summarize } = await import('./controle.js'); return summarize(times.flatMap(t => audit(t, { D, ...o }))); };
   window.motion = async o => { const { motion } = await import('./controle.js'); return motion(D, o); };
+  window.causes = async o => { const { causes } = await import('./controle.js'); return causes(D, o); };
   window.setNear = n => { camera.near = n; camera.updateProjectionMatrix(); };
   window.cartes = { world, scene, camera, poseAt, THREE };
   window.renderAt = async (t, n = 1) => {
