@@ -6,7 +6,8 @@
     "serve": "node outils/capture.mjs serve",
     "stills": "node outils/capture.mjs stills",
     "sheet": "node outils/capture.mjs sheet",
-    "video": "node outils/capture.mjs video"
+    "video": "node outils/capture.mjs video",
+    "nouveau": "node outils/nouveau.mjs"
   },
   "dependencies": {
     "puppeteer-core": "^26.1.0",

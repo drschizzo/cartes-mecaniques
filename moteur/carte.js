@@ -118,6 +118,13 @@ export function reliefMap({ size = [24, 16], grid = [1536, 1024], tex = [3072, 2
   });
   const geo = new THREE.PlaneGeometry(MW, MH, ...segments); geo.rotateX(-Math.PI / 2);
   { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i))); geo.computeVertexNormals(); }
+  // les ouvertures sont aussi retirées de la géométrie (triangles entièrement dedans) : sinon l'ombre et la profondeur
+  // (SSGI, SSR) verraient encore la carte au-dessus des puits ; le masque alpha garde le bord net
+  if (holes.length) {
+    const p = geo.attributes.position, idx = geo.index.array, keep = [], inside = i => inHole(p.getX(i), p.getZ(i));
+    for (let t = 0; t < idx.length; t += 3) if (!(inside(idx[t]) && inside(idx[t + 1]) && inside(idx[t + 2]))) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+    geo.setIndex(keep);
+  }
   const mat = new THREE.MeshPhysicalMaterial({ map, bumpMap: bump, bumpScale: 1.1, roughness: 1, roughnessMap: rough, alphaMap: mask, alphaTest: 0.5, sheen: 0.4, sheenRoughness: 0.9, sheenColor: new THREE.Color('#fff2d8'), side: THREE.DoubleSide });
   const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = mesh.castShadow = true;
   return { mesh, heightAt, landAt: (x, z) => sample(A.land, x, z), waterAt: (x, z) => sample(A.water, x, z), forestAt: (x, z) => sample(A.forest, x, z), inHole, size };

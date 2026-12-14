@@ -52,7 +52,7 @@ export async function setup({ duration = 30, background = '#0b0907' } = {}) {
   const env = new THREE.Scene();
   env.add(new THREE.Mesh(new THREE.SphereGeometry(30, 32, 16), new THREE.MeshBasicMaterial({ color: '#16100b', side: THREE.BackSide })));
   const panel = (w, h, c, i, pos) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: THREE.DoubleSide })); m.position.set(...pos); m.lookAt(0, 1, 0); env.add(m); };
-  panel(14, 9, '#fff1dc', 2.0, [0, 16, 2]); panel(4, 14, '#ffcf96', 5, [-18, 6, -4]); panel(3, 10, '#a9c4ff', 1.5, [17, 5, 6]); panel(30, 1.5, '#5a4632', 1, [0, 1.5, -22]); panel(8, 3, '#ffe2b8', 1.2, [6, 3, 18]);
+  panel(60, 60, '#6b5440', 0.6, [0, 24, 0]); panel(14, 9, '#fff1dc', 2.0, [0, 16, 2]); panel(10, 6, '#ffe7c4', 1.4, [-9, 14, -8]); panel(10, 6, '#ffe7c4', 1.0, [9, 14, 9]); panel(4, 14, '#ffcf96', 5, [-18, 6, -4]); panel(3, 10, '#a9c4ff', 1.5, [17, 5, 6]); panel(30, 1.5, '#5a4632', 1, [0, 1.5, -22]); panel(8, 3, '#ffe2b8', 1.2, [6, 3, 18]);
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene(env, 0.02).texture; scene.environmentIntensity = LOOK.env;
 

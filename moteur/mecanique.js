@@ -197,7 +197,9 @@ export function well({ r, w, d, depth = 3.8, mat = bluedSteel({ kind: 'linear', 
     const wall = new THREE.Mesh(new THREE.CylinderGeometry(r, r, depth, 96, 1, true), mat); wall.position.y = -depth / 2; wall.receiveShadow = true; g.add(wall);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(r, 64), mat); floor.rotation.x = -Math.PI / 2; floor.position.y = -depth; g.add(floor);
   } else {
-    const box = new THREE.Mesh(new THREE.BoxGeometry(w, depth, d), mat); box.position.y = -depth / 2; box.geometry.groups = box.geometry.groups.filter((_, i) => i !== 2); box.receiveShadow = true; g.add(box);
+    const geo = new THREE.BoxGeometry(w, depth, d), top = geo.groups[2], idx = Array.from(geo.index.array);
+    idx.splice(top.start, top.count); geo.setIndex(idx); geo.clearGroups();          // sans couvercle (face +y retirée de l'index)
+    const box = new THREE.Mesh(geo, mat); box.position.y = -depth / 2; box.receiveShadow = true; g.add(box);
   }
   return g;
 }

@@ -4,8 +4,11 @@ Courts films en boucle, rendus en temps réel avec Three.js. Un lieu réel se l�
 des mécanismes d'horlogerie : un diaphragme de laiton s'ouvre, des engrenages s'entraînent, le monument monte de son puits
 et se déploie. Tout est procédural : géométrie, textures (laiton brossé, marbre, parchemin gravé, noyer) et animation.
 
-État : **preuve de concept**, avec une seule scène, la tour de Pise. Le moteur, la skill Claude et la bibliothèque viendront
-ensuite. Ils reprendront ce qui marche dans [diorama](https://github.com/drschizzo/diorama).
+Rendu : `WebGPURenderer` de Three.js (repli WebGL2 automatique), avec SSGI (illumination globale et occlusion), SSR,
+TRAA, flou de mouvement, profondeur de champ, bloom et tone mapping AgX.
+
+Une scène de référence est fournie, `lieux/tour-de-pise` (la place des Miracles), avec une **skill Claude** qui crée
+de nouveaux lieux (voir plus bas).
 
 ## Essayer
 
@@ -25,17 +28,45 @@ node outils/capture.mjs sheet  tour-de-pise --n 12
 node outils/capture.mjs video  tour-de-pise --w 1920 --h 1080 --fps 30
 ```
 
-Les images vont dans `lieux/<lieu>/frames/`. Chrome est cherché aux emplacements habituels (macOS, Linux) ; sinon, utilise
-`CHROME=/chemin/vers/chrome`. Sur macOS, le rendu passe par Metal (GPU) ; sur Linux sans GPU, par SwiftShader, qui est lent.
+Les images vont dans `lieux/<lieu>/frames/`. Options : `--settle n` (rendus par image fixe, pour la convergence du
+TRAA), `--q haute|moyenne|basse`, `--webgl` / `--webgpu` (forcer le backend), `--debug raw|lit|aa|dof|bloom`.
+
+Chrome est cherché aux emplacements habituels (macOS, Linux) ; sinon, `CHROME=/chemin/vers/chrome`. Sur macOS le
+rendu passe par Metal et WebGPU. Sur Linux sans GPU, la capture bascule d'elle-même sur WebGL2 avec SwiftShader
+(lent : environ 5 s par image) ; avec un GPU, lance-la avec `GPU=1`.
+
+Dans le lecteur : `?q=moyenne` allège la post-production, et `?webgl` force WebGL2.
 
 ## Arborescence
 
 ```
-moteur/engine.js          moteur : temps et boucle, bruit, textures procédurales, matériaux, engrenages à développante,
-                          chaînes cinématiques, lumière, post-production (GTAO, profondeur de champ, bloom, SMAA, grain)
-lieux/<lieu>/scene.js     une scène : carte, mécanismes, monument, animation, caméra
-lieux/<lieu>/index.html   lecteur (importmap vers three et le moteur)
+moteur/engine.js          point d'entrée (import 'cartes') : réexporte THREE (three/webgpu) et les modules
+moteur/temps.js           interpolations, boucles, hasard déterministe, bruits
+moteur/matieres.js        textures procédurales : métaux brossés (anisotropie), marbres, toits, noyer, feutre
+moteur/mecanique.js       engrenages à développante, chaînes cinématiques, couronnes gravées, diaphragmes, trappes, puits
+moteur/carte.js           carte en relief gravée, cadre, villes, arbres, remparts
+moteur/architecture.js    colonnades et arcatures déployables, toits, coupoles, pierre à UV métriques
+moteur/rendu.js           WebGPURenderer, lumière, post-production TSL, caméra, boucle
+lieux/<lieu>/             scene.js (la scène) + index.html (lecteur)
 outils/capture.mjs        serveur local, images fixes, planche contact, vidéo
+outils/nouveau.mjs        crée un lieu depuis le modèle de la skill
+skill/                    la skill Claude : SKILL.md, references/, template/
+```
+
+## Créer un lieu avec Claude
+
+La skill `skill/` décrit le déroulé complet : choix du lieu, documentation, synopsis, construction avec les briques du
+moteur, relecture en planches contact, vidéo. Elle est déjà liée pour Claude Code dans ce dépôt
+(`.claude/skills/cartes-mecaniques`). Pour l'avoir partout :
+
+```bash
+ln -s "$PWD/skill" ~/.claude/skills/cartes-mecaniques
+```
+
+Puis demande par exemple « une carte mécanique du Mont-Saint-Michel », ou tape `/cartes-mecaniques`. À la main :
+
+```bash
+npm run nouveau -- mont-saint-michel --titre "Le Mont-Saint-Michel" --cartouche "Mons Sancti Michaelis"
 ```
 
 ## Principes
