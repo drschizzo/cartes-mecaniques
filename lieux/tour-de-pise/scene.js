@@ -289,6 +289,10 @@ for (const s of [-1, 1]) {
     mesh(uvScale(bevelBox(L, 0.007, wa), L * 2.2, 0.6), lead, hinge, { z: s * wa / 2 });
     mesh(uvScale(bevelBox(L - 0.01, 0.006, 0.03), L * 2.2, 0.05), lead, duomo, { x: (x0 + x1) / 2, y: YA, z: s * (NAVE_W / 2 + 0.013) });
     hinge.userData = { s, from: -Math.PI / 2, final: Math.atan2(YA - AISLE_H - 0.005, run) }; roofs.push(hinge);   // debout le long de la nef → rabattu
+    // côté chevet, le bout de l'appentis est ouvert : un mur triangulaire le ferme, sous le pan rabattu
+    if (x1 > XC) { const zi = NAVE_W / 2, zo = NAVE_W / 2 + 2 * AISLE_W, V = (z, y) => new THREE.Vector2(s * z, y);
+      const tri = new THREE.ExtrudeGeometry(new THREE.Shape([V(zi, AISLE_H), V(zo, AISLE_H), V(zi, YA - 0.006)]), { depth: 0.01, bevelEnabled: false }); tri.rotateY(-Math.PI / 2);
+      mesh(uvScale(tri, 2, 2), striped, duomo, { x: x1 - 0.002 }); }
     for (const u of us) { const an = new THREE.Object3D(); an.position.set(u * L, -0.011, s * 0.5 * wa); hinge.add(an);
       aisleJacks.push({ an, A: new THREE.Vector3((x0 + x1) / 2 + u * L, AISLE_H + 0.007, s * (NAVE_W / 2 + 0.06)), hinge }); }
   }
