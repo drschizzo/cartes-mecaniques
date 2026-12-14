@@ -1,0 +1,4 @@
+node_modules/
+lieux/*/frames/
+_prof.mjs
+.DS_Store

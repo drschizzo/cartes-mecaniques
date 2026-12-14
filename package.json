@@ -1,0 +1,17 @@
+{
+  "name": "cartes-mecaniques",
+  "version": "1.0.0",
+  "description": "Cartes mécaniques : des lieux réels qui se lèvent d’une carte en relief, portés par des mécanismes d’horlogerie (Three.js, rendu temps réel).",
+  "scripts": {
+    "serve": "node outils/capture.mjs serve",
+    "stills": "node outils/capture.mjs stills",
+    "sheet": "node outils/capture.mjs sheet",
+    "video": "node outils/capture.mjs video"
+  },
+  "dependencies": {
+    "puppeteer-core": "^26.1.0",
+    "three": "^0.187.0"
+  },
+  "type": "module",
+  "private": true
+}
