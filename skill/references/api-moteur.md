@@ -23,10 +23,12 @@ est en y ≈ 0 et 1 unité ≈ 1/24 de la largeur de la carte (mesure tout en un
 | `run({ duration })` | lance le lecteur (Espace pour la pause, ←/→ pour ±1 s) ; en capture, expose `window.renderAt`. |
 
 Paramètres d'URL : `?t=12` (départ), `?q=haute|moyenne|basse`, `?webgl` (force WebGL2), `?w=&h=&pr=`, `?debug=raw|lit|aa|dof|coc|bloom`
+(diagnostic : `?look=gi:0,ssr:0` force des réglages de `LOOK`, `?shadow=`, `?sbias=`, `?snb=`, `?srad=` règlent l'ombre,
+`?nodenoise` coupe le débruitage du SSGI)
 (étapes de la post-production ; `coc` affiche la carte du flou : noir = net). La scène lit elle-même `?cam=x,y,z,tx,ty,tz` (voir le modèle).
 
 La chaîne de post-production est la suivante : passe MRT, puis écrêtage HDR, SSGI (occlusion et illumination
-indirecte), SSR, flou de mouvement, TRAA, profondeur de champ (32 échantillons), bloom, tone mapping AgX, et enfin
+indirecte, débruitées par un filtre spatial qui respecte profondeur et normales), SSR, flou de mouvement, TRAA, profondeur de champ (32 échantillons), bloom, tone mapping AgX, et enfin
 vignettage et grain. Un saut de temps de plus de 0,25 s remet à zéro l'historique du TRAA et coupe le flou de
 mouvement pour cette image.
 
@@ -117,7 +119,10 @@ mouvement pour cette image.
     0,33–0,67 pour n = 6). Un étage par cran ; le déploiement de l'étage j se fait juste après :
     `smooth((u - (j + 0.69)) / 0.5)`. `genevaAngle(u, n)` : l'angle de l'étoile.
   - `leadScrew({ r, h, pitch, mat })` : vis-mère verticale ; `.userData.set(lift)` la fait tourner de 2π·lift/pitch.
-  - `jack({ len, rodLen, r, mat, rodMat, eyeMat })` : vérin ; `.userData.set(a, b)` (deux points locaux).
+  - `jack({ dMin, dMax, r, mat, rodMat, eyeMat })` : vérin télescopique pour des écartements d'œil de dMin à dMax ;
+    il prend autant de fourreaux que la course l'exige, et rien ne sort jamais par l'arrière du corps.
+    `.userData.set(a, b)` (deux points locaux), `.userData.eyes` (les deux œils). L'ancienne forme `{ len, rodLen }`
+    est acceptée.
   - `jackBetween(parent, A, anchor, pose, { r, samples })` : vérin entre un point fixe A (dans `parent`) et un
     `Object3D` d'ancrage porté par la pièce mobile ; il se dimensionne en échantillonnant `pose(k)` sur [0, 1].
     Renvoie `{ jack, update }` : appelle `update()` après avoir posé la pièce à chaque image.
@@ -214,6 +219,17 @@ mouvement pour cette image.
   révèle pas l'erreur.
 - Le **rendu de capture sans GPU** passe par WebGL2 (SwiftShader). Le WebGPU natif ne s'y lance pas ; sur Mac avec
   Metal ou sur un PC avec GPU, le lecteur utilise WebGPU.
+- **Un commentaire `//` en fin de ligne avale tout ce qui suit sur la ligne.** Le style compact du moteur met
+  plusieurs instructions par ligne : un commentaire glissé au milieu a déjà fait disparaître un `duomo.add(hinge)`.
+  Les toits n'étaient plus dans la scène, et les vérins visaient l'origine du monde. Mets le commentaire sur sa propre
+  ligne, ou en `/* … */`.
+- **Orientation des primitives** : `CylinderGeometry` part de +x (θ = 0), `SphereGeometry` de +z (φ = 0). `apseGeo`
+  rend une abside ouverte vers −x, dont la paroi et la demi-coupole sont du côté +x. Pour un chevet en bout de nef
+  (+x), ne la tourne pas.
+- **Pan articulé contre un mur** : la charnière sur l'arête extérieure du mur fait plonger le pan dans l'arase (de
+  l'épaisseur du mur fois la pente). Pose un chaperon en biseau sous le pan, ou lève la charnière. Aux angles d'un
+  cloître, les pans se rejoignent en **noue** : coupe leurs bouts à 45° en plan (voir le Camposanto de Pise).
+  Un pignon doit être un peu plus étroit que son toit, sinon les pans debout entament ses angles.
 - Un **texte gravé** passe par la police `"Liberation Serif"` ; sur Mac, la police de repli est Times. Écris les
   inscriptions en capitales latines (V pour U) pour le style lapidaire.
 

@@ -7,6 +7,7 @@ import {
   packNormalToRGB, unpackRGBToNormal, sample, renderOutput, convertToTexture, int, Loop, perspectiveDepthToViewZ, cameraNear, cameraFar, screenSize, abs, clamp as tclamp, sin, cos, sqrt, hash, screenUV, mix, smoothstep, max, min, dot, length,
 } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
+import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -63,7 +64,7 @@ export async function setup({ duration = 30, background = '#0b0907' } = {}) {
   sun = new THREE.DirectionalLight(LOOK.sunColor, LOOK.sunPower);
   // carte d'ombre : 8192² en haute qualité (texel ≈ 3,5 mm sur une carte de 24 unités), cadrée sur toute la scène par fitShadow()
   const SM = +(params.get('shadow') || (QUALITY === 'haute' ? 8192 : 4096));
-  sun.castShadow = true; sun.shadow.mapSize.set(SM, SM); sun.shadow.bias = -0.0001; sun.shadow.normalBias = 0.006; sun.shadow.radius = 2;
+  sun.castShadow = true; sun.shadow.mapSize.set(SM, SM); sun.shadow.bias = +(params.get('sbias') ?? -0.0001); sun.shadow.normalBias = +(params.get('snb') ?? 0.006); sun.shadow.radius = +(params.get('srad') ?? 2);
   sun.shadow.autoUpdate = true;
   scene.add(sun, sun.target);
   scene.add(new THREE.HemisphereLight('#bcd0ff', '#3a2a1a', LOOK.fill));
@@ -87,7 +88,12 @@ export async function setup({ duration = 30, background = '#0b0907' } = {}) {
     const gi = ssgi(color, depth, normal, camera);
     gi.sliceCount.value = QUALITY === 'haute' ? 2 : 1; gi.stepCount.value = QUALITY === 'haute' ? 12 : 8;
     gi.radius.value = 1.2; gi.thickness.value = 0.25; gi.giIntensity.value = 6; gi.useLinearThickness.value = true;
-    const ao = gi.getAONode().r, g = gi.getGINode().rgb;
+    // le SSGI est bruité (quelques échantillons par pixel, motif tournant d'une image à l'autre) ; le TRAA ne lisse pas
+    // ce bruit sur les pièces fines (colonnettes, corniches, dents), où il le rejette par écrêtage de voisinage : il en
+    // reste un grain sombre qui grouille, comme une ombre qui saute. Débruitage spatial qui respecte profondeur et
+    // normales (les bords restent nets) avant de composer.
+    const dn = n => { if (params.has('nodenoise')) return n; const d = denoise(n, depth, normal, camera); d.radius.value = +(params.get('dnr') || 12); d.lumaPhi.value = 6; d.depthPhi.value = 6; d.normalPhi.value = 8; return d; };
+    const ao = dn(gi.getAONode()).r, g = dn(gi.getGINode()).rgb;
     lit = lit.mul(mix(float(1), ao, U.ao)).add(diffuse.rgb.mul(g).mul(U.gi));
     const refl = ssr(color, depth, normal, { metalnessNode: diffuse.a, roughnessNode: normalTex.a, camera });
     refl.quality.value = QUALITY === 'haute' ? 0.7 : 0.45; refl.maxDistance.value = 1.5; refl.thickness.value = 0.02; refl.blurQuality = 2;
@@ -178,11 +184,13 @@ function fitShadow() {
   sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 0.5; sc.far = 2 * R + 4; sc.updateProjectionMatrix();
   sun.target.updateMatrixWorld();
 }
+// réglages forcés par l'URL, pour diagnostiquer : ?look=gi:0,ssr:0,grain:0
+const LOOK_URL = Object.fromEntries((params.get('look') || '').split(',').filter(Boolean).map(kv => { const [k, v] = kv.split(':'); return [k, +v]; }));
 /** pose la scène à l'instant t (pur), sans rendre */
 export function poseAt(t) {
   t = mod(t, D);
   for (const f of _updates) f(t);
-  const L = _look ? { ...LOOK, ..._look(t) } : LOOK;
+  const L = { ...LOOK, ...(_look ? _look(t) : {}), ...LOOK_URL };
   scene.environmentIntensity = L.env; renderer.toneMappingExposure = L.exposure;
   U.gi.value = L.gi; U.ao.value = L.ao; U.ssr.value = L.ssr; U.mb.value = L.motionBlur; U.grain.value = L.grain; U.vig.value = L.vignette; U.t.value = t;
   U.bloom.strength.value = L.bloom;
@@ -211,7 +219,7 @@ export function run({ duration } = {}) {
   if (duration) D = duration;
   window.D = D;
   // contrôles (outils/capture.mjs audit | zcheck)
-  window.audit = async (times, o) => { const { audit, summarize } = await import('./controle.js'); return summarize(times.flatMap(t => audit(t, o))); };
+  window.audit = async (times, o) => { const { audit, summarize } = await import('./controle.js'); return summarize(times.flatMap(t => audit(t, { D, ...o }))); };
   window.motion = async o => { const { motion } = await import('./controle.js'); return motion(D, o); };
   window.setNear = n => { camera.near = n; camera.updateProjectionMatrix(); };
   window.cartes = { world, scene, camera, poseAt, THREE };

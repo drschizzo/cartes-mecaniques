@@ -39,8 +39,9 @@ export class RingColonnade {
     const c = 2 * Math.PI * rCol / n, A = archGeo(c, rise, thick, { pointed });
     Object.assign(this, { y0, n, rCol, rIn: rIn ?? rCol * 0.6, phase, colH: h - A.H, k: -1 });
     this.cols = new THREE.InstancedMesh(columnGeo(colR, this.colH), mat, n); this.arch = new THREE.InstancedMesh(A.g, archMat, n);
-    for (const m of [this.cols, this.arch]) { m.castShadow = m.receiveShadow = true; parent.add(m); }
+    for (const m of [this.cols, this.arch]) { m.castShadow = m.receiveShadow = true; m.userData.range = true; parent.add(m); }
     this.cols.name = 'colonnade (colonnes)'; this.arch.name = 'colonnade (arcs)';
+    this.cols.userData.contact = this.arch;   // les arcs reposent sur les colonnes
     this.deploy(1);
   }
   deploy(k) {
@@ -68,8 +69,8 @@ export class LineArcade {
     Object.assign(this, { n, c, length, depthIn, colH: h - A.H, k: -1, ends });
     const nc = ends ? n + 1 : n - 1;
     this.cols = new THREE.InstancedMesh(columnGeo(colR, this.colH, 14), mat, nc); this.arch = new THREE.InstancedMesh(A.g, archMat, n);
-    for (const m of [this.cols, this.arch]) { m.castShadow = m.receiveShadow = true; this.g.add(m); }
-    this.g.name = 'arcature';
+    for (const m of [this.cols, this.arch]) { m.castShadow = m.receiveShadow = true; m.userData.range = true; this.g.add(m); }
+    this.g.name = 'arcature'; this.cols.userData.contact = this.arch;
     this.deploy(1);
   }
   deploy(k) {
@@ -95,7 +96,7 @@ export function gableWallGeo(w, h, t = 0.02) { const s = new THREE.Shape([V2(-w 
 /** abside : demi-cylindre (rayon r, hauteur h) et sa demi-coupole, ouverts vers −x */
 export function apseGeo(r, h) {
   const wall = new THREE.CylinderGeometry(r, r, h, 40, 1, true, 0, Math.PI); wall.translate(0, h / 2, 0);
-  const cap = new THREE.SphereGeometry(r * 1.03, 40, 12, 0, Math.PI, 0, Math.PI / 2); cap.translate(0, h, 0);
+  const cap = new THREE.SphereGeometry(r * 1.03, 40, 12, 0, Math.PI, 0, Math.PI / 2); cap.rotateY(Math.PI / 2); cap.translate(0, h, 0);   // la sphère part de +z, le cylindre de +x
   return { wall, cap };
 }
 /** coupole : calotte (profil elliptique) sur tambour ; renvoie une LatheGeometry */
@@ -158,5 +159,5 @@ export function foldingRoof({ L, w, h, over = 0.006, thick = 0.004, mat, uvU = 2
   }
   g.userData = { hinges, set: k => hinges.forEach(([hg, s]) => { hg.rotation.x = s * lerp(Math.PI / 2, final, k); }) };
   g.userData.set(1);
-  return g;
+  g.userData.organe = true; return g;
 }

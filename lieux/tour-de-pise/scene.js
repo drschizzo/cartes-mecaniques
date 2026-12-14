@@ -171,12 +171,19 @@ trapFrame(DUOMO); trapFrame(CAMPO);
 
 // ═══════════════════════════════ LA TOUR ═══════════════════════════════
 const Rt = 0.42;
-const towerLift = new THREE.Group(), towerTilt = new THREE.Group(); world.add(towerLift); towerLift.add(towerTilt); towerLift.name = 'tour'; towerTilt.name = 'fût';
-mesh(bevelCylinder(TOWER.r - 0.07, 0.06, { seg: 96 }), oldBrass(), towerLift, { y: -0.06 });
-mesh(bevelCylinder(TOWER.r - 0.1, 0.008, { seg: 96 }), feltMat('#4a6430'), towerLift, { y: 0 });
+// l'inclinaison : le fût pivote sur une charnière au bord sud de son socle, deux vérins soulèvent le bord nord
+const RE = Rt * 1.17;                                                    // rayon du socle
+const towerLift = new THREE.Group(), towerHinge = new THREE.Group(), towerTilt = new THREE.Group(); world.add(towerLift); towerLift.add(towerHinge); towerHinge.add(towerTilt); towerLift.name = 'tour'; towerTilt.name = 'fût';
+towerHinge.position.set(0, 0.008, RE); towerTilt.position.set(0, -0.008, -RE);
+const towerPlate = mesh(bevelCylinder(TOWER.r - 0.07, 0.06, { seg: 96 }), oldBrass(), towerLift, { y: -0.06 });
+const towerFelt = mesh(bevelCylinder(TOWER.r - 0.1, 0.008, { seg: 96 }), feltMat('#4a6430'), towerLift, { y: 0 });
 const towerPinions = rackPinions({ r: TOWER.r, angles: TRACKS, parent: towerLift });
 let y = 0.008;
-mesh(lathe([[0, 0.066], [Rt * 1.06, 0.066], [Rt * 1.06, 0.044], [Rt * 1.115, 0.044], [Rt * 1.115, 0.022], [Rt * 1.17, 0.022], [Rt * 1.17, 0], [0, 0]]), marble, towerTilt, { y });
+const towerSocle = mesh(lathe([[0, 0.066], [Rt * 1.06, 0.066], [Rt * 1.06, 0.044], [Rt * 1.115, 0.044], [Rt * 1.115, 0.022], [Rt * 1.17, 0.022], [Rt * 1.17, 0], [0, 0]]), marble, towerTilt, { y });
+// charnière (axe d'acier le long du bord sud) et vérins logés dans le plateau, l'œil sous le socle
+{ const ax = mesh(bevelCylinder(0.009, 0.36, { b: 0.002, seg: 24 }), steel(), towerLift, { y: 0.017, z: RE + 0.004 }); ax.geometry.translate(0, -0.18, 0); ax.rotation.z = Math.PI / 2; ax.userData.range = [towerSocle, towerFelt]; }
+const tiltJacks = [-0.17, 0.17].map(x => { const an = new THREE.Object3D(); an.position.set(x, 0.002, -RE * 0.8); towerTilt.add(an);
+  return { an, A: new THREE.Vector3(x, -0.035, -RE * 0.8) }; });
 y += 0.066;
 const towerRings = [], H0 = 0.52, HG6 = 0.3, RB = Rt * 0.62;
 mesh(stoneCylinder(Rt * 0.98, H0, { unit: 0.5 }), marbleWall, towerTilt, { y });
@@ -186,12 +193,12 @@ const doorList = [];
 for (let k = 0; k < 6; k++) {
   mesh(stoneCylinder(Rt * 0.74, HG6, { unit: 0.4 }), marbleCore, towerTilt, { y });
   for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + k * 0.4; doorList.push([Rt * 0.742 * Math.cos(a), y + 0.08, -Rt * 0.742 * Math.sin(a), a]); }
-  towerRings.push(new RingColonnade({ parent: towerTilt, y0: y, n: 30, rCol: Rt, colR: 0.0145, h: HG6, rise: 0.02, thick: 0.018, rIn: Rt * 0.5, mat: marble, phase: k % 2 ? Math.PI / 30 : 0 }));
+  towerRings.push(new RingColonnade({ parent: towerTilt, y0: y, n: 30, rCol: Rt, colR: 0.0145, h: HG6, rise: 0.02, thick: 0.018, rIn: k === 5 ? Rt * 0.69 : Rt * 0.5, mat: marble, phase: k % 2 ? Math.PI / 30 : 0 }));   // la dernière galerie loge aussi la chambre des cloches : ses colonnes rentrent moins
   y += HG6; mesh(corniceGeo(k === 5 ? RB + 0.003 : Rt * 0.6, Rt * 1.07), marble, towerTilt, { y }); y += 0.04;
 }
 instances(bevelBox(0.004, 0.16, 0.06), dark, doorList, towerTilt);
 const yBell = y, HB = 0.3;
-const bell = new THREE.Group(); towerTilt.add(bell); bell.name = 'chambre des cloches';
+const bell = new THREE.Group(); towerTilt.add(bell); bell.name = 'chambre des cloches'; bell.userData.range = true;   // rangée dans la dernière galerie
 const darkWood = woodMat({ color: '#3a2618', dark: '#1a0f08', repeat: [2, 1] }), inner = marbleCore.clone(); inner.side = THREE.BackSide;
 for (let i = 0; i < 6; i++) {
   const ts = i * Math.PI / 3 + 0.2, tl = Math.PI / 3 - 0.4;
@@ -243,7 +250,8 @@ const coneTop = Rb * 0.42, coneH = 0.36;
 // seize fuseaux articulés sur la corniche : droits en couronne pendant la montée, une vis centrale et ses vérins les
 // rabattent ; la calotte et la statue montent d'abord sur la vis jusqu'au sommet
 const umb = umbrella({ r0: Rb * 0.9, r1: coneTop, h: coneH, n: 16, matFor: a => Math.cos(a) > 0 ? tiles : lead, uv: [0.5, 2] }); dome.add(umb);
-const cap = new THREE.Group(); dome.add(cap); cap.name = 'calotte';
+// la calotte attend à mi-hauteur sur la vis, au-dessus des vérins, et monte au sommet avant que les fuseaux se ferment
+const cap = new THREE.Group(); dome.add(cap); cap.name = 'calotte'; cap.userData.range = [umb.userData.screw];
 mesh(domeGeo(coneTop * 1.02, 0.13, { lantern: 0.3 }), lead, cap);
 mesh(lathe([[0, 0.09], [0.012, 0.09], [0.02, 0.05], [0.03, 0.02], [0.03, 0], [0, 0]], 24), bronze(), cap, { y: 0.12 });
 const SINK_B = yb + coneH + 0.27;
@@ -258,27 +266,35 @@ const screws = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => { const v 
 const duomo = new THREE.Group(); duomo.position.y = 0.008; duomoLift.add(duomo);
 const XF = -1.3, XC = 0.42, XE = 1.0, NAVE_W = 0.34, AISLE_W = 0.2, NAVE_H = 0.62, AISLE_H = 0.38, TR_W = 0.36, TR_H = 0.56, TR_L = 0.7, naveLen = XE - XF;
 mesh(stoneBox(naveLen, NAVE_H, NAVE_W, 0.5), striped, duomo, { x: (XF + XE) / 2 });
-const roofs = [], roofJacks = [];
+const roofs = [], roofJacks = [], aisleJacks = [];
 for (const s of [-1, 1]) {
   mesh(stoneBox(naveLen - 0.02, AISLE_H, AISLE_W * 2, 0.5), striped, duomo, { x: (XF + XE) / 2 + 0.01, z: s * (NAVE_W / 2 + AISLE_W) });
   // pan du toit de la nef, articulé à l'égout : debout pendant la montée, il se rabat ensuite
   const wp = Math.hypot(NAVE_W / 2, 0.12) + 0.012;
-  for (const [x0, x1] of [[XF - 0.015, XC - TR_W / 2], [XC + TR_W / 2, XE + 0.015]]) {
-    const hinge = new THREE.Group(); hinge.position.set((x0 + x1) / 2, NAVE_H, s * NAVE_W / 2); duomo.add(hinge); hinge.name = 'toit de la nef';
+  // deux tronçons : de la façade (son dos est à XF + 0,03) au transept, du transept au chevet
+  for (const [x0, x1] of [[XF + 0.034, XC - TR_W / 2 - 0.004], [XC + TR_W / 2 + 0.004, XE + 0.015]]) {
+    const hinge = new THREE.Group(); hinge.position.set((x0 + x1) / 2, NAVE_H + 0.0045, s * NAVE_W / 2); duomo.add(hinge); hinge.name = 'toit de la nef';   // le pan passe au-dessus de l'arase
     const pan = mesh(uvScale(bevelBox(x1 - x0, 0.008, wp), (x1 - x0) * 2.2, 0.5), lead, hinge, { z: -s * wp / 2 });
     hinge.userData = { s, from: Math.PI / 2, final: Math.atan2(0.12, NAVE_W / 2) }; roofs.push(hinge);
     // deux vérins posés sur l'arase de la nef rabattent le pan (cachés sous le toit une fois fermé)
-    for (const u of [-0.28, 0.28]) { const dx = u * (x1 - x0) + s * 0.025, an = new THREE.Object3D(); an.position.set(dx, -0.006, -s * 0.55 * wp); hinge.add(an);
-      roofJacks.push({ an, A: new THREE.Vector3((x0 + x1) / 2 + dx, NAVE_H + 0.004, -s * 0.03), hinge }); }
+    for (const u of [-0.28, 0.28]) { const dx = u * (x1 - x0) + s * 0.025, an = new THREE.Object3D(); an.position.set(dx, -0.009, -s * 0.55 * wp); hinge.add(an);
+      roofJacks.push({ an, A: new THREE.Vector3((x0 + x1) / 2 + dx, NAVE_H + 0.008, -s * 0.03), hinge }); }
   }
   // toit en appentis du bas-côté : articulé contre le mur de la nef, il se rabat aussi
-  { const wa = Math.hypot(AISLE_W * 2, 0.1) + 0.03, hinge = new THREE.Group(); hinge.position.set((XF + XE) / 2 + 0.01, AISLE_H + 0.1, s * (NAVE_W / 2 + 0.005)); duomo.add(hinge); hinge.name = 'toit du bas-côté';
-    mesh(uvScale(bevelBox(naveLen, 0.007, wa), naveLen * 2.2, 0.6), lead, hinge, { z: s * wa / 2 });
-    hinge.userData = { s, from: -Math.PI / 2, final: Math.atan2(0.1, AISLE_W * 2) }; roofs.push(hinge);   // debout contre la nef → rabattu
-    for (const u of [-0.3, 0, 0.3]) { const an = new THREE.Object3D(); an.position.set(u * naveLen, -0.006, s * 0.5 * wa); hinge.add(an);
-      roofJacks.push({ an, A: new THREE.Vector3((XF + XE) / 2 + 0.01 + u * naveLen, AISLE_H + 0.004, s * (NAVE_W / 2 + 2 * AISLE_W - 0.05)), hinge }); } }
+  // la charnière est écartée du mur de 26 mm (les colonnettes de l'arcature passent devant), une bande de plomb fixe
+  // couvre l'écart
+  const HZ = NAVE_W / 2 + 0.026, run = NAVE_W / 2 + 2 * AISLE_W - HZ, wa = Math.hypot(run, 0.1) + 0.03, YA = AISLE_H + 0.105;
+  for (const [x0, x1, us] of [[XF + 0.034, XC - TR_W / 2 - 0.004, [-0.32, 0, 0.32]], [XC + TR_W / 2 + 0.004, XE - 0.004, [-0.25, 0.25]]]) {
+    const L = x1 - x0, hinge = new THREE.Group(); hinge.position.set((x0 + x1) / 2, YA, s * HZ); duomo.add(hinge); hinge.name = 'toit du bas-côté';
+    mesh(uvScale(bevelBox(L, 0.007, wa), L * 2.2, 0.6), lead, hinge, { z: s * wa / 2 });
+    mesh(uvScale(bevelBox(L - 0.01, 0.006, 0.03), L * 2.2, 0.05), lead, duomo, { x: (x0 + x1) / 2, y: YA, z: s * (NAVE_W / 2 + 0.013) });
+    hinge.userData = { s, from: -Math.PI / 2, final: Math.atan2(YA - AISLE_H - 0.005, run) }; roofs.push(hinge);   // debout le long de la nef → rabattu
+    for (const u of us) { const an = new THREE.Object3D(); an.position.set(u * L, -0.011, s * 0.5 * wa); hinge.add(an);
+      aisleJacks.push({ an, A: new THREE.Vector3((x0 + x1) / 2 + u * L, AISLE_H + 0.007, s * (NAVE_W / 2 + 0.06)), hinge }); }
+  }
 }
-for (const x of [XF + 0.01, XE]) mesh(gableWallGeo(NAVE_W + 0.02, 0.12, 0.02), striped, duomo, { x, y: NAVE_H });
+// pignon du chevet, sous les pans (un peu plus bas et plus étroit qu'eux : il ne les traverse pas)
+mesh(gableWallGeo(NAVE_W - 0.004, 0.112, 0.02), striped, duomo, { x: XE - 0.012, y: NAVE_H });
 // transept : deux bras à abside, de part et d'autre de la croisée
 const arms = [];
 for (const s of [-1, 1]) {
@@ -289,7 +305,8 @@ for (const s of [-1, 1]) {
   mesh(uvScale(wall, 0.8, 1), striped, arm, { z: s * TR_L, ry }); mesh(cap, lead, arm, { z: s * TR_L, ry });
   mesh(gableWallGeo(TR_W, 0.11, 0.02), striped, arm, { y: TR_H, z: s * TR_L, ry: Math.PI / 2 });
 }
-{ const { wall, cap } = apseGeo(0.17, NAVE_H * 0.85); mesh(uvScale(wall, 1, 1.2), striped, duomo, { x: XE, ry: Math.PI }); mesh(cap, lead, duomo, { x: XE, ry: Math.PI }); }
+// abside du chevet : la demi-coupole reste sous l'égout de la nef
+{ const { wall, cap } = apseGeo(0.17, NAVE_H * 0.7); mesh(uvScale(wall, 1, 1.2), striped, duomo, { x: XE }); mesh(cap, lead, duomo, { x: XE }); }   // ouverte vers −x : elle sort du chevet vers +x
 // coupole elliptique sur tambour à colonnettes
 const cupola = new THREE.Group(); cupola.position.set(XC, NAVE_H + 0.04, 0); duomo.add(cupola); cupola.name = 'coupole';
 mesh(stoneCylinder(0.15, 0.1, { unit: 0.4, seg: 48 }), striped, cupola);
@@ -303,7 +320,7 @@ const sideArcades = [];
 for (const s of [-1, 1]) {
   const L = XC - TR_W / 2 - XF - 0.04, x0 = XF + 0.02 + L / 2, ry = s > 0 ? 0 : Math.PI;
   sideArcades.push(new LineArcade({ parent: duomo, x0, y0: 0, z0: s * (NAVE_W / 2 + AISLE_W * 2 + 0.006), length: L, n: 10, colR: 0.011, h: AISLE_H - 0.03, rise: 0.015, thick: 0.014, mat: marble, ry, depthIn: 0.05 }));
-  sideArcades.push(new LineArcade({ parent: duomo, x0, y0: AISLE_H + 0.08, z0: s * (NAVE_W / 2 + 0.006), length: L, n: 12, colR: 0.006, h: NAVE_H - AISLE_H - 0.1, rise: 0.01, thick: 0.01, mat: marble, ry, depthIn: 0.04 }));
+  sideArcades.push(new LineArcade({ parent: duomo, x0, y0: AISLE_H + 0.112, z0: s * (NAVE_W / 2 + 0.006), length: L, n: 12, colR: 0.006, h: NAVE_H - AISLE_H - 0.13, rise: 0.01, thick: 0.01, mat: marble, ry, depthIn: 0.04 }));
 }
 // façade : arcature aveugle à trois portails, puis quatre étages de loggias qui sortent du mur
 const facade = new THREE.Group(); facade.position.x = XF - 0.03; duomo.add(facade); facade.name = 'façade';
@@ -316,12 +333,14 @@ for (const [z, w, h] of [[0, 0.1, 0.2], [-0.3, 0.07, 0.15], [0.3, 0.07, 0.15]]) 
 const tier = (y0, length, n, h, colR) => new LineArcade({ parent: facade, x0: 0, y0, z0: 0, length, n, colR, h, rise: 0.007, thick: 0.01, mat: marble, ry: -Math.PI / 2, depthIn: 0.06 });
 const facadeTiers = [
   new LineArcade({ parent: facade, x0: 0, y0: 0, z0: 0, length: FW - 0.02, n: 7, colR: 0.014, h: AISLE_H - 0.03, rise: 0.018, thick: 0.018, mat: marble, ry: -Math.PI / 2, depthIn: 0.0 }),
-  tier(AISLE_H, FW - 0.06, 19, 0.1, 0.006), tier(AISLE_H + 0.1, NAVE_W + 0.2, 13, 0.09, 0.0055), tier(AISLE_H + 0.19, NAVE_W + 0.02, 8, 0.08, 0.005), tier(NAVE_H - 0.01, NAVE_W * 0.55, 5, 0.07, 0.0045),
+    // étages empilés sans chevauchement ; les deux derniers tiennent dans le pignon (largeur du pignon à leur sommet)
+  tier(AISLE_H, FW - 0.06, 19, 0.1, 0.006), tier(AISLE_H + 0.1, NAVE_W + 0.04, 11, 0.09, 0.0055), tier(AISLE_H + 0.19, NAVE_W + 0.02, 8, 0.07, 0.005), tier(AISLE_H + 0.26, 0.13, 4, 0.06, 0.0045),
 ];
 instances(new THREE.SphereGeometry(0.014, 12, 8), gilt(), [[0.03, NAVE_H + 0.14, 0], [0.03, AISLE_H + 0.2, -FW / 2 + 0.02], [0.03, AISLE_H + 0.2, FW / 2 - 0.02]], facade);
 const SINK_D = NAVE_H + 0.56;
 const setRoofs = k => roofs.forEach(h => { h.rotation.x = h.userData.s * lerp(h.userData.from, h.userData.final, k); });
-roofJacks.forEach(j => { Object.assign(j, jackBetween(duomo, j.A, j.an, setRoofs, { r: 0.0035 })); });
+roofJacks.forEach(j => { Object.assign(j, jackBetween(duomo, j.A, j.an, setRoofs, { r: 0.0055 })); });
+aisleJacks.forEach(j => { Object.assign(j, jackBetween(duomo, j.A, j.an, setRoofs, { r: 0.004 })); roofJacks.push(j); });
 
 // ═══════════════════════════════ LE CAMPOSANTO ═══════════════════════════════
 // cloître rectangulaire fermé (≈ 126 × 52 m) : mur extérieur à arcature aveugle, préau intérieur à grandes baies,
@@ -342,23 +361,51 @@ const campoRoofs = [], campoJacks = [];
   // préau : murs intérieurs à grandes baies, pelouse
   const ix = CL / 2 - CT - CG, iz = CD / 2 - CT - CG;
   for (const s of [-1, 1]) {
-    new LineArcade({ parent: g, z0: s * iz, ry: s > 0 ? Math.PI : 0, length: 2 * ix, n: 16, colR: 0.008, h: CH * 0.9, rise: 0.012, thick: 0.014, mat: marble, depthIn: 0 });
-    new LineArcade({ parent: g, x0: s * ix, ry: s > 0 ? -Math.PI / 2 : Math.PI / 2, length: 2 * iz, n: 4, colR: 0.008, h: CH * 0.9, rise: 0.012, thick: 0.014, mat: marble, depthIn: 0 });
+    new LineArcade({ parent: g, z0: s * iz, ry: s > 0 ? Math.PI : 0, length: 2 * ix, n: 16, colR: 0.008, h: CH * 0.8, rise: 0.012, thick: 0.014, mat: marble, depthIn: 0 });
+    new LineArcade({ parent: g, x0: s * ix, ry: s > 0 ? -Math.PI / 2 : Math.PI / 2, length: 2 * iz, n: 4, colR: 0.008, h: CH * 0.8, rise: 0.012, thick: 0.014, mat: marble, depthIn: 0 });
   }
   mesh(bevelBox(2 * ix - 0.02, 0.006, 2 * iz - 0.02), feltMat('#5d7a3a', 4), g, { y: 0.003 });
   mesh(bevelBox(CL, 0.004, CD), marbleCore, g, { y: 0.002 }).scale.set(1, 1, 1);
-  // toits en appentis : du mur extérieur (haut) vers le préau (bas) ; repliés debout pendant la montée
-  const pitch = Math.atan2(0.05, CG + CT);
-  for (const [len, x, z, ry] of [[CL + 0.03, 0, -CD / 2, 0], [CL + 0.03, 0, CD / 2, Math.PI], [CD + 0.03, -CL / 2, 0, Math.PI / 2], [CD + 0.03, CL / 2, 0, -Math.PI / 2]]) {
-    const holder = new THREE.Group(); holder.position.set(x, CH, z); holder.rotation.y = ry; g.add(holder);
-    const hinge = new THREE.Group(); holder.add(hinge); hinge.name = 'toit du Camposanto';
-    const wr = CG + CT + 0.025; mesh(uvScale(bevelBox(len, 0.007, wr), len * 2.2, 0.5), lead, hinge, { z: wr / 2 });
-    hinge.userData = { from: -Math.PI / 2 + 0.02, final: pitch, holder }; campoRoofs.push(hinge);
-    // trois vérins contre la face intérieure du mur extérieur
-    for (const u of [-0.3, 0, 0.3]) { const an = new THREE.Object3D(); an.position.set(u * len, -0.005, wr * 0.5); hinge.add(an); campoJacks.push({ an, A: new THREE.Vector3(u * len, -0.07, CT + 0.005), holder }); }
+  // toits en appentis : du mur extérieur (haut) vers le préau (bas) ; repliés debout pendant la montée.
+  // Les quatre pans se rejoignent en noue aux angles (bouts coupés à 45° en plan), la charnière est sur l'arête
+  // extérieure du mur, et un chaperon en biseau suit la pente sous le pan (le mur ne traverse pas le plomb).
+  const pitch = Math.atan2(0.05, CG + CT), tp = Math.tan(pitch), cp = Math.cos(pitch), T = 0.007, wr = CG + CT + 0.025;
+  const HY = CH + 0.0015 + T / 2 / cp + CT * tp;                     // charnière : dessous du pan 1,5 mm au-dessus du chaperon
+  const GAP = 0.17, MG = 0.004;                                      // porche est ; jeu de la noue
+  // pan de x = a à x = b (repère du côté), bouts coupés en noue (ma, mb) ou droits
+  const panGeo = (a, b, ma, mb) => {
+    const e = 0.0012, z1 = wr - e, P = [[a + (ma ? MG : 0) + e, e], [b - (mb ? MG : 0) - e, e], [b - (mb ? MG + z1 * cp : 0) - e, z1], [a + (ma ? MG + z1 * cp : 0) + e, z1]];
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, z))), { depth: T - 2 * e, bevelEnabled: true, bevelThickness: e, bevelSize: e, bevelSegments: 1 });
+    g.rotateX(Math.PI / 2); g.translate(0, T / 2 - e, 0); return uvScale(g, 2.2, 2.6);
+  };
+  // chaperon : prisme triangulaire (arête extérieure à CT·tan p − 1 mm, rien à la face intérieure)
+  const copeGeo = L => { const h = CT * tp - 0.001, g = new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(0, h), new THREE.Vector2(-CT, 0)]), { depth: L, bevelEnabled: false }); g.rotateY(Math.PI / 2); g.translate(-L / 2, 0, 0); return g; };
+  const sides = [
+    { L: CL, x: 0, z: -CD / 2, ry: 0, segs: [[-CL / 2, CL / 2, 1, 1, [-0.3, 0, 0.3].map(u => u * CL)]] },
+    { L: CL, x: 0, z: CD / 2, ry: Math.PI, segs: [[-CL / 2, CL / 2, 1, 1, [-0.3, 0, 0.3].map(u => u * CL)]] },
+    { L: CD, x: -CL / 2, z: 0, ry: Math.PI / 2, segs: [[-CD / 2, CD / 2, 1, 1, [-0.165, 0.165]]] },
+    { L: CD, x: CL / 2, z: 0, ry: -Math.PI / 2, segs: [[-CD / 2, -GAP / 2, 1, 0, [-0.2]], [GAP / 2, CD / 2, 0, 1, [0.2]]] },
+  ];
+  for (const { L, x, z, ry, segs } of sides) {
+    mesh(copeGeo(L - 0.001), marbleWall, g, { x, y: CH, z, ry });
+    const holder = new THREE.Group(); holder.position.set(x, HY, z); holder.rotation.y = ry; g.add(holder);
+    for (const [a, b, ma, mb, js] of segs) {
+      const hinge = new THREE.Group(); holder.add(hinge); hinge.name = 'toit du Camposanto';
+      mesh(panGeo(a, b, ma, mb), lead, hinge);
+      hinge.userData = { from: -Math.PI / 2 + 0.02, final: pitch, holder }; campoRoofs.push(hinge);
+      // vérins contre la face intérieure du mur extérieur
+      for (const xj of js) { const an = new THREE.Object3D(); an.position.set(xj, -0.008, wr * 0.5); hinge.add(an); campoJacks.push({ an, A: new THREE.Vector3(xj, -0.07, CT + 0.009), holder }); }
+    }
+  }
+  // noues : une gouttière de plomb sous la fente, de l'angle intérieur des murs au bout des pans
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const d0 = CT, d1 = wr * cp, len = (d1 - d0) * Math.SQRT2, slope = Math.atan(tp / Math.SQRT2), dm = (d0 + d1) / 2;
+    const gut = mesh(bevelBox(len, 0.002, 0.014), lead, g, { x: sx * (CL / 2 - dm), y: CH + 0.0005 + (CT - dm) * tp - 0.0015, z: sz * (CD / 2 - dm) });
+    gut.rotation.order = 'YXZ'; gut.rotation.y = Math.atan2(sz, -sx) ; gut.rotation.z = -slope;
   }
   // tabernacle à coupole au-dessus de la porte est
-  const tab = new THREE.Group(); tab.position.set(CL / 2 - 0.08, CH, 0); g.add(tab); tab.name = 'tabernacle';
+  mesh(stoneBox(CT + CG + 0.02, 0.05, GAP - 0.012, 0.4), marbleWall, g, { x: CL / 2 - (CT + CG + 0.02) / 2, y: CH - 0.03 });   // porche
+  const tab = new THREE.Group(); tab.position.set(CL / 2 - 0.09, CH + 0.02, 0); g.add(tab); tab.name = 'tabernacle';
   mesh(stoneCylinder(0.055, 0.07, { unit: 0.3, seg: 32 }), marble, tab, { y: -0.01 });
   mesh(domeGeo(0.06, 0.06, { lantern: 0.3 }), lead, tab, { y: 0.06 });
   mesh(new THREE.SphereGeometry(0.008, 10, 6), gilt(), tab, { y: 0.125 });
@@ -427,6 +474,8 @@ const oD = t => hold(t, 8.6, 10.2, 40.6, 42.2), lD = t => hold(t, 10.0, 16.0, 36
 const oC = t => hold(t, 12.2, 13.6, 38.4, 39.8), lC = t => hold(t, 13.4, 18.2, 34.0, 38.6), rC = t => hold(t, 18.4, 19.8, 33.0, 34.0);
 const roofT = t => hold(t, 16.2, 17.6, 35.0, 36.0), facT = t => hold(t, 16.0, 18.6, 34.6, 35.8);
 const TILT = 3.97 * Math.PI / 180, GAL = HG6 + 0.04, BASE_STEP = (yBell - 6 * GAL) / 2, S0 = SINK_T - yBell;
+tiltJacks.forEach(j => { Object.assign(j, jackBetween(towerLift, j.A, j.an, k => { towerHinge.rotation.x = TILT * 1.08 * k; }, { r: 0.009 })); j.jack.userData.range = [towerPlate, towerFelt, towerSocle]; });
+towerHinge.rotation.x = 0;
 const stepLift = st => Math.min(st, 6) * GAL + Math.max(0, st - 6) * BASE_STEP;
 const drive = t => thetaFor(crank(t));
 onUpdate(t => {
@@ -440,7 +489,7 @@ onUpdate(t => {
   // la tour : iris, montée cachée jusqu'à affleurer, puis un cran par tour de manivelle
   towerIris.userData.set(oT(t));
   const ly = -SINK_T + S0 * e0T(t) + stepLift(st); towerLift.position.y = ly; towerPinions.set(ly);
-  towerTilt.rotation.x = TILT * tilt(t);
+  towerHinge.rotation.x = TILT * tilt(t); tiltJacks.forEach(j => j.update());
   // la galerie j (en partant du haut) est sortie au cran j + 1 : elle déploie ses colonnes pendant l'arrêt qui suit
   for (let j = 0; j < 6; j++) towerRings[6 - j].deploy(smooth((U - (j + 0.69)) / 0.5));
   towerRings[0].deploy(smooth((U - 7.69) / 0.3));
@@ -452,7 +501,7 @@ onUpdate(t => {
   const by = -SINK_B * (1 - lB(t)); baptLift.position.y = by; baptPinions.set(by);
   baptRings.forEach(r => r.deploy(smooth((r.y0 + by + 0.3) / 0.25)));
   gables.scale.y = Math.max(0.001, smooth((yGables + by) / 0.2));
-  const kc = capT(t); cap.position.y = coneH * kc; cap.rotation.y = -(1 - kc) * 5;
+  const kc = capT(t); cap.position.y = coneH * lerp(0.52, 1, kc); cap.rotation.y = -(1 - kc) * 5;
   umb.userData.set(umbT(t));
   // la cathédrale : vis-mères, toits rabattus par leurs vérins, coupole, loggias
   doors.userData.set(oD(t));

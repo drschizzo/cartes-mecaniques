@@ -6,7 +6,10 @@
 //   node outils/capture.mjs audit <lieu> [--n 16 | --times …]   → contrôles géométriques (code de sortie 1 si erreur)
 //   node outils/capture.mjs zcheck <lieu> --debug raw [--n 8]    → détection du z-fighting (images zcheck-*.png)
 //   node outils/capture.mjs eval <lieu> --expr "…"               → sonde (window.cartes : world, scene, camera, poseAt, THREE)
+//   node outils/capture.mjs pick <lieu> --times 30 --at 712,176[;x,y…] [--cam …] [--w 1280 --h 720]
+//                                                                 → nomme l'objet sous un pixel d'une image (matière, rugosité)
 // Options : --settle n (rendus par image fixe, convergence du TRAA, défaut 8) · --q haute|moyenne|basse · --webgl (repli WebGL2)
+//   · --url "shadow=2048&…" (paramètres d'URL en plus) · --tag nom (suffixe du fichier image)
 // Linux avec GPU : GPU=1 node outils/capture.mjs …
 // Images dans lieux/<lieu>/frames/.
 import http from 'node:http';
@@ -39,7 +42,7 @@ else {
   page.on('pageerror', e => { console.log('[page error]', e.message); if (!loaded) { console.error('échec du chargement de la scène'); process.exit(3); } });
   await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
   const cam = arg('cam'), settle = +arg('settle', 8), q = arg('q'); const t0 = Date.now();
-  await page.goto(`http://localhost:${port}/lieux/${lieu}/?capture=1&w=${W}&h=${H}&pr=${PR}${cam ? '&cam=' + cam : ''}${q ? '&q=' + q : ''}${arg('debug') ? '&debug=' + arg('debug') : ''}${process.argv.includes('--webgl') || (process.platform === 'linux' && !process.env.GPU && !process.argv.includes('--webgpu')) ? '&webgl' : ''}`, { timeout: 0, waitUntil: 'domcontentloaded' });
+  await page.goto(`http://localhost:${port}/lieux/${lieu}/?capture=1&w=${W}&h=${H}&pr=${PR}${cam ? '&cam=' + cam : ''}${q ? '&q=' + q : ''}${arg('debug') ? '&debug=' + arg('debug') : ''}${arg('url') ? '&' + arg('url') : ''}${process.argv.includes('--webgl') || (process.platform === 'linux' && !process.env.GPU && !process.argv.includes('--webgpu')) ? '&webgl' : ''}`, { timeout: 0, waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.ready === true', { timeout: 0, polling: 200 });
   loaded = true; console.log(`prêt en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   const D = await page.evaluate('window.D');
@@ -47,8 +50,21 @@ else {
   if (mode === 'eval') {
     // sonde : évalue une expression dans la page (window.cartes = { world, scene, camera, poseAt, THREE }) et affiche le résultat
     console.log(JSON.stringify(await page.evaluate(arg('expr', 'null')), null, 1));
+  } else if (mode === 'pick') {
+    // l'objet visible sous des pixels d'une image rendue à la même taille (--w, --h) et au même instant
+    const pts = arg('at', '').split(';').filter(Boolean).map(p => p.split(',').map(Number));
+    for (const t of arg('times', '0').split(',').map(Number)) console.log((await page.evaluate(([t, pts, W, H]) => {
+      const { THREE, camera, poseAt, world } = window.cartes; poseAt(t); camera.aspect = W / H; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); world.updateMatrixWorld(true);
+      return pts.map(([px, py]) => {
+        const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(px / W * 2 - 1, -(py / H) * 2 + 1), camera);
+        const h = rc.intersectObject(world, true).find(h => h.object.visible); if (!h) return `t=${t} (${px},${py}) : rien`;
+        const names = []; let o = h.object; while (o && o !== world) { if (o.name) names.unshift(o.name); o = o.parent; }
+        const m = Array.isArray(h.object.material) ? h.object.material[0] : h.object.material;
+        return `t=${t} (${px},${py}) : ${names.join(' › ') || '(sans nom)'} [${h.object.geometry.type}] · ${m.type} métal ${m.metalness ?? '-'} rugosité ${m.roughness ?? '-'}${m.roughnessMap ? ' (carte)' : ''} · point ${h.point.toArray().map(v => v.toFixed(3)).join(', ')}`;
+      }).join('\n');
+    }, [t, pts, W, H])));
   } else if (mode === 'stills') {
-    for (const t of arg('times', '0').split(',').map(Number)) { const f = path.join(out, `t${String(t).padStart(5, '0')}${cam ? '-cam' : ''}${arg('debug') ? '-' + arg('debug') : ''}.png`); const dt = await shot(t, f); console.log(`${f} (${dt.toFixed(1)} s)`); }
+    for (const t of arg('times', '0').split(',').map(Number)) { const f = path.join(out, `t${String(t).padStart(5, '0')}${cam ? '-cam' : ''}${arg('debug') ? '-' + arg('debug') : ''}${arg('tag') ? '-' + arg('tag') : ''}.png`); const dt = await shot(t, f); console.log(`${f} (${dt.toFixed(1)} s)`); }
   } else if (mode === 'sheet') {
     const n = +arg('n', 12), files = [];
     for (let i = 0; i < n; i++) { const t = +(i * D / n).toFixed(2), f = path.join(out, `sheet-${i}.png`); await shot(t, f); files.push(f); process.stdout.write('.'); }

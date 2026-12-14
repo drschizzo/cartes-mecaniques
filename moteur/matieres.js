@@ -68,7 +68,10 @@ export function metalMaps(kind = 'circular', base = '#c9a258', tarnish = '#6b5a3
   });
 }
 /** matte (0..1) : rapproche la rugosité de 0,8 (métal patiné, plat vu de dessus : il ne doit pas refléter le plafond comme un miroir) */
-export function metalMat({ color = '#c9a258', tarnish = '#6b5a35', amount = 0.5, kind = 'circular', anisotropy = 0.45, variant = 0, matte = 0, ...o } = {}) {
+export function metalMat({ color = '#c9a258', tarnish = '#6b5a35', amount = 0.5, kind = 'circular', anisotropy, variant = 0, matte = 0, ...o } = {}) {
+  // brossage rectiligne : plus mat et moins anisotrope, sinon une face plane renvoie le plafond de l'atelier en un
+  // rectangle blanc, et un reflet étiré en travers devient une ligne blanche
+  if (kind === 'linear') { matte = Math.max(matte, 0.5); anisotropy ??= 0.2; } else anisotropy ??= 0.45;
   const m = metalMaps(kind, color, tarnish, amount, 1024, variant, matte);
   return new THREE.MeshPhysicalMaterial({
     color: 0xffffff, map: m.map, metalness: 1, roughness: 1, roughnessMap: m.rough,

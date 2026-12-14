@@ -160,6 +160,10 @@ node outils/capture.mjs zcheck <nom> --debug raw --n 8         # z-fighting (ima
   - les objets qui flottent (rien à leur base, ni pièce de leur unité qui les touche) ;
   - ce qui traverse la carte hors d'une ouverture ;
   - les interpénétrations entre unités (deux monuments, un monument et une roue, une roue et un cadre…) ;
+  - dans une même unité, les pièces **qui bougent l'une par rapport à l'autre** : un toit qui se rabat dans une tour, un
+    vérin qui traverse un toit, une galerie qui sort à travers une arcature. Les pièces d'un même organe (tige dans son
+    corps de vérin, dents d'une roue) et les pièces rangées par conception (colonnes repliées dans un noyau) sont
+    exemptées par le moteur (`userData.organe`, `userData.range`) ;
   - les maisons, arbres et remparts posés sur la mécanique ou dans une ouverture.
 
   Chaque défaut est donné avec son nom, sa position et ses instants. Il faut **nommer** les enfants directs de
@@ -176,11 +180,21 @@ node outils/capture.mjs zcheck <nom> --debug raw --n 8         # z-fighting (ima
   l'arrondi de la profondeur change : ce qui change est un conflit de profondeur. Au-delà de 0,02 % des pixels, il y a
   un défaut : regarde où sont les zones rouges.
 
-Un défaut signalé se corrige dans la scène, jamais en désactivant le contrôle. Les exemptions, à utiliser
+Un défaut signalé se corrige dans la scène, jamais en désactivant le contrôle. Audite **densément** (une trentaine
+d'instants avec `--times`, dont chaque phase de pliage et la fin de boucle) : un défaut qui ne dure qu'une étape passe
+entre douze instants. Les exemptions, à utiliser
 seulement quand le contact est voulu :
 - `userData.ancre = true` : objet planté dans le sol ou l'eau (pont, bateau, puits) ;
 - `userData.libre = true` : objet volant (oiseau, nuage) ;
-- `userData.solide = true` : pièce à contrôler aussi contre le reste de sa propre unité.
+- `userData.solide = true` : pièce à contrôler aussi contre le reste de sa propre unité ;
+- `userData.organe = true` (sur un groupe) : ses pièces glissent les unes dans les autres par conception (vérin,
+  coulisse, statue aux ailes articulées) ; deux pièces qui partagent un organe, à n'importe quel niveau, sont exemptées ;
+- `userData.range = true` : pièce qui se loge dans **ce qui la porte** (colonnade repliée dans son noyau). Elle reste
+  contrôlée contre les pièces qui bougent indépendamment d'elle : une colonnade qui se replie là où une chambre des
+  cloches est déjà rangée est un vrai défaut. `userData.range = [a, b]` : logée seulement dans ces pièces (et leurs
+  enfants), par exemple le pied d'un arc-boutant dans la tête de sa culée. La marque vaut aussi pour les enfants ;
+- `a.userData.contact = b` : a est fixé sur b (les arcs posés sur leurs colonnes), contact voulu.
+  L'œil haut d'un vérin `jackBetween` est déjà déclaré logé dans la pièce qu'il mène.
 
 **Puis les images** :
 
@@ -205,6 +219,25 @@ Vérifie en particulier, **en gros plan** (`--cam`), chaque moment où quelque c
 - **le rythme** : chaque image de la planche montre quelque chose de différent, sans temps morts ;
 - **la boucle** : les images à t = 0 et t = D − 0,1 sont identiques ;
 - **la lumière** : pas de zones noires bouchées, pas de blancs brûlés, du relief sur les métaux.
+
+**Zéro défaut visible.** Une interpénétration, un scintillement, un grain qui grouille ou un reflet blanc suffit à faire
+« petite démo 3D » : rien de tout cela ne se laisse passer. Relis en 1280 × 720 et **agrandis** les zones suspectes
+(recadre l'image ×2 ou ×3 avec PIL avant de la regarder) : à 480 px, ces défauts ne se voient pas. Pour en trouver la
+cause :
+
+```bash
+node outils/capture.mjs pick <nom> --times 30 --at 712,176                 # qui est sous ce pixel (matière, rugosité)
+node outils/capture.mjs stills <nom> --times 28 --cam … --debug raw --tag a  # avant post-production
+node outils/capture.mjs stills <nom> --times 28 --cam … --url "look=gi:0,ao:0" --tag b   # un effet coupé
+node outils/capture.mjs stills <nom> --times 28 --cam … --url "shadow=1" --tag c          # sans ombre portée
+```
+
+- un défaut présent en `raw` vient de la scène (géométrie, matière, ombre) ; absent en `raw`, de la post-production ;
+- `look=` coupe un effet (`gi`, `ao`, `ssr`, `grain`, `bloom`, `motionBlur`…) : celui dont l'arrêt fait disparaître
+  le défaut en est la cause ;
+- ombres : `shadow=` (taille de la carte), `sbias=`, `snb=` (biais normal), `srad=` (flou) ;
+- un **rectangle ou une ligne blanche** sur du métal est un reflet : rends la face plus mate, ou brosse la pièce dans
+  sa longueur (voir `api-moteur.md`, pièges).
 
 Corrige, et capture à nouveau. Compte 3 à 6 tours de relecture. Dans un conteneur sans GPU, une image prend environ
 5 s et le chargement environ 30 s : relis avec des planches de 8 à 12 images à 480 ou 640 px, et garde la haute

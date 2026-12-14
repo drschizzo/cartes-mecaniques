@@ -137,9 +137,10 @@ const arcade = new LineArcade({ parent: lift2, z0: BD / 2 + 0.03, length: BW, n:
 const roof = foldingRoof({ L: BW + 0.04, w: BD, h: 0.18, over: 0.03, mat: tiles }); roof.position.y = BH; lift2.add(roof);
 instances(bevelBox(0.05, 0.26, 0.05), stone, [[-BW / 3, BH + 0.13, 0], [BW / 3, BH + 0.13, 0]], lift2);     // cheminées, sur les murs
 const roofJacks = [];
-roof.userData.hinges.forEach(([hinge, s]) => { for (const u of [-0.3, 0.3]) {
-  const an = new THREE.Object3D(); an.position.set(u * BW, -0.004, -s * 0.12); hinge.add(an);
-  roofJacks.push(jackBetween(lift2, new THREE.Vector3(u * BW + s * 0.04, BH + 0.004, -s * 0.03), an, roof.userData.set, { r: 0.006 })); } });
+// (loin des cheminées ; la base est posée un rayon au-dessus du plancher, l'ancrage sous le pan)
+roof.userData.hinges.forEach(([hinge, s]) => { for (const u of [-0.18, 0.18]) {
+  const an = new THREE.Object3D(); an.position.set(u * BW, -0.008, -s * 0.12); hinge.add(an);
+  roofJacks.push(jackBetween(lift2, new THREE.Vector3(u * BW + s * 0.04, BH + 0.009, -s * 0.03), an, roof.userData.set, { r: 0.006 })); } });
 const SINK2 = BH + 0.3;
 
 // ═══════════════════════════════ ANIMATION ═══════════════════════════════

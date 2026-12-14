@@ -37,6 +37,28 @@ function boxOf(o) {
   return o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
 }
 
+/**
+ * Pièces mobiles : un objet « bouge » si sa matrice locale (ou celle de ses instances) change au cours de la boucle.
+ * Le « moteur » d'un maillage est son plus proche ancêtre (ou lui-même) qui bouge : deux maillages de même moteur se
+ * déplacent d'un bloc. Calculé une fois, en échantillonnant la boucle.
+ */
+let _moving = null;
+function movingSet(D) {
+  if (_moving) return _moving;
+  const sig = new Map(), N = 10;
+  const key = o => { const e = o.matrix.elements; let k = e.map(v => v.toFixed(4)).join(','); if (o.isInstancedMesh) { const a = o.instanceMatrix.array; let h = 0; for (let i = 0; i < a.length; i += 7) h = (h * 31 + Math.round(a[i] * 1e4)) | 0; k += '|' + h; } return k; };
+  for (let i = 0; i < N; i++) {
+    poseAt(D * (i + 0.37) / N); world.updateMatrixWorld(true);
+    world.traverse(o => { if (o === world) return; const k = key(o), s = sig.get(o); if (!s) sig.set(o, { k, moves: false }); else if (s.k !== k) s.moves = true; });
+  }
+  _moving = new Set(); for (const [o, s] of sig) if (s.moves) _moving.add(o);
+  return _moving;
+}
+const moverOf = (o, mv) => { let p = o; while (p && p !== world) { if (mv.has(p)) return p; p = p.parent; } return world; };
+const gearOf = o => { let p = o; while (p && p !== world) { if (p.userData.N) return p; p = p.parent; } return null; };
+const isAncestor = (a, b) => { let p = b.parent; while (p) { if (p === a) return true; p = p.parent; } return false; };
+const organeOf = o => { let p = o; while (p && p !== world) { if (p.userData.organe || p.userData.range) return p; p = p.parent; } return null; };
+
 const rc = new THREE.Raycaster(), DIRS = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]].map(d => new THREE.Vector3(...d));
 /** un point est « dedans » si un rayon dans chacune des six directions rencontre le maillage (heuristique robuste aux maillages ouverts) */
 function inside(p, o) {
@@ -48,7 +70,8 @@ function inside(p, o) {
  * Contrôle la scène à l'instant t. Renvoie une liste de { type, gravite, quoi, ou, detail }.
  * options : { penetration: true, flottants: true, maxPairs: 400 }
  */
-export function audit(t, { penetration = true, flottants = true, maxPairs = 400 } = {}) {
+export function audit(t, { penetration = true, flottants = true, maxPairs = 400, D = null } = {}) {
+  const mv = D ? movingSet(D) : null;
   poseAt(t); world.updateMatrixWorld(true);
   const issues = [], add = (type, gravite, quoi, ou, detail = '') => issues.push({ t, type, gravite, quoi, ou: ou && [+ou.x.toFixed(2), +ou.y.toFixed(3), +ou.z.toFixed(2)], detail });
   let relief = null; world.traverse(o => { if (o.userData.relief) relief = o.userData.relief; });
@@ -132,7 +155,24 @@ export function audit(t, { penetration = true, flottants = true, maxPairs = 400 
       const a = items[i], b = items[j];
       if (a.scatter || b.scatter || (isGear(a) && isGear(b))) continue;
       const same = a.unit === b.unit;
-      if (same && !a.o.userData.solide && !b.o.userData.solide) continue;
+      // dans une même unité : seulement les pièces qui bougent l'une par rapport à l'autre (un toit qui se rabat contre
+      // un mur, un vérin contre un toit), sauf à l'intérieur d'un même organe (tige dans son corps de vérin) et sauf les
+      // pièces rangées par conception (colonnes repliées dans le noyau)
+      if (same && !a.o.userData.solide && !b.o.userData.solide) {
+        if (!mv) continue;
+        const ma = moverOf(a.o, mv), mb = moverOf(b.o, mv);
+        if (ma === mb) continue;
+        if (gearOf(a.o) || gearOf(b.o)) continue;                   // une roue tourne sur son axe : contrôlée à part (§ 1)
+        const oa = organeOf(a.o), ob = organeOf(b.o);
+        // range : true (rangée dans n'importe quoi de son unité) ou liste des pièces qui la logent
+        const stowed = (o, other) => { const r = o?.userData.range; if (!r) return false; if (r === true) { const m = moverOf(other, mv); return m === world || isAncestor(m, o); } /* rangée dans ce qui la porte, pas dans une pièce mobile indépendante */ return r.some(c => c === other || isAncestor(c, other)); };
+        const stowedAny = (o, other) => { for (let p = o; p && p !== world; p = p.parent) if (stowed(p, other)) return true; return false; };   // toute marque range de la pièce ou de ses parents
+        if (stowedAny(a.o, b.o) || stowedAny(b.o, a.o)) continue;
+        const organes = o => { const l = []; for (let p = o; p && p !== world; p = p.parent) if (p.userData.organe) l.push(p); return l; };
+        if (oa && ob && (oa === ob || isAncestor(oa, ob) || isAncestor(ob, oa))) continue;
+        { const la = organes(a.o); if (la.length && organes(b.o).some(x => la.includes(x))) continue; }   // un même organe (statue, parapluie…)
+        if (a.o.userData.contact === b.o || b.o.userData.contact === a.o) continue;
+      }
       _b.copy(a.box).intersect(b.box); if (_b.isEmpty()) continue;
       const s = _b.getSize(_v); if (Math.min(s.x, s.y, s.z) < 0.006) continue;
       if (_b.max.y < -0.01) continue;                              // sous la carte : invisible

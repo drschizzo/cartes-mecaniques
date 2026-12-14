@@ -76,7 +76,7 @@ export function gear({ N, m, thick = 0.04, hole, spokes = 5, mat, hubMat, axle =
     const jw = new THREE.Mesh(new THREE.SphereGeometry(hr * 0.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), RUBY()); jw.position.y = thick + 0.024; g.add(jw);
   }
   g.userData = { N, m, rp, ra, thick }; g.name = `roue N${N}`;
-  return g;
+  g.userData.organe = true; return g;
 }
 
 /**
@@ -165,7 +165,7 @@ export function crownGear({ N = 80, m = 0.0265, rIn, thick = 0.045, mat, screws 
   const w = new THREE.Mesh(plate(sh.shape, thick, { S, bevel: 0.004 }), mat); w.castShadow = w.receiveShadow = true; g.add(w);
   for (let i = 0; i < screws; i++) { const a = i * 2 * Math.PI / screws, s = screwHead(0.011, steel()); s.position.set((rIn + 0.025) * Math.cos(a), thick + 0.008, -(rIn + 0.025) * Math.sin(a)); s.rotation.y = a * 3.1; g.add(s); }
   g.userData = { N, m, rp: sh.rp, ra: sh.ra, thick, rIn }; g.name = `couronne N${N}`;
-  return g;
+  g.userData.organe = true; return g;
 }
 
 /**
@@ -179,11 +179,11 @@ export function iris({ r, n = 6, mat, thick = 0.016, y = -0.004 }) {
     sh.moveTo(0.004 * Math.cos(mid), 0.004 * Math.sin(mid));
     for (let k = 0; k <= 24; k++) { const a = a0 + (a1 - a0) * k / 24; sh.lineTo((r + 0.05) * Math.cos(a), (r + 0.05) * Math.sin(a)); }
     const m = new THREE.Mesh(plate(sh, thick, { S: mat.userData?.S ?? 1.15, bevel: 0.002 }), mat); m.castShadow = m.receiveShadow = true;
-    const h = new THREE.Group(); h.add(m); h.position.y = y - thick - (i % 2 ? 0 : thick * 1.1); h.userData.dir = mid; group.add(h); blades.push(h);
+    const h = new THREE.Group(); h.add(m); h.position.y = y - thick - 0.0015 - (i % 2 ? 0 : thick * 1.1); /* dessus à −1,5 mm : sous la carte, pas de plan commun avec elle */ h.userData.dir = mid; group.add(h); blades.push(h);
   }
   group.userData.set = k => blades.forEach(h => { const d = (r + 0.1) * k, a = h.userData.dir; h.position.x = d * Math.cos(a); h.position.z = -d * Math.sin(a); });
   group.userData.set(0); group.name = 'diaphragme';
-  return group;
+  group.userData.organe = true; return group;
 }
 
 /** trappe rectangulaire à deux vantaux qui glissent sous la carte (axe x local) ; set(k) 0 fermée → 1 ouverte */
@@ -197,7 +197,7 @@ export function slidingDoors({ w, d, mat, thick = 0.016, y = -0.004 }) {
     group.add(m); leaves.push([m, s]);
   }
   group.userData.set = k => leaves.forEach(([m, s]) => { m.position.x = s * (w / 2 + 0.08) * k; }); group.name = 'trappe';
-  return group;
+  group.userData.organe = true; return group;
 }
 
 /**
@@ -219,7 +219,7 @@ export function shutter({ r, w, d, mat, thick = 0.012, y = -0.004, S, travel, ra
   // deux glissières d'acier sous les bords de la plaque, sur toute la course (cachées sous la carte)
   for (const s of [-1, 1]) { const rail = new THREE.Mesh(rbox(travel + w, 0.008, 0.02, 0.003), railMat); rail.position.set(travel / 2, y0 - 0.004, s * (d / 2 - 0.03)); g.add(rail); }
   g.userData.set = k => { leaf.position.x = travel * k; }; g.name = 'rideau';
-  return g;
+  g.userData.organe = true; return g;
 }
 
 /** puits cylindrique ou rectangulaire sous une ouverture de la carte : parois d'acier bleui, fond */
@@ -244,7 +244,8 @@ export function racks({ r, depth = 3.8, angles, m = 0.0265 }) {
   const g = new THREE.Group(), n = Math.floor(depth / (Math.PI * m)), mat = steel({ kind: 'linear' });
   const teeth = new THREE.InstancedMesh(rbox(0.03, m * 1.1, 0.07, 0.004), mat, n * angles.length), M = new THREE.Matrix4(); let k = 0;
   for (const a of angles) {
-    const b = new THREE.Mesh(rbox(0.05, depth, 0.09, 0.006), mat); b.position.set((r - 0.01) * Math.cos(a), -depth / 2 - 0.05, -(r - 0.01) * Math.sin(a)); b.rotation.y = a; b.castShadow = true; g.add(b);
+    const bg = rbox(depth, 0.05, 0.09, 0.006); bg.rotateZ(Math.PI / 2);                  // brossée dans sa longueur
+    const b = new THREE.Mesh(bg, mat); b.position.set((r - 0.01) * Math.cos(a), -depth / 2 - 0.05, -(r - 0.01) * Math.sin(a)); b.rotation.y = a; b.castShadow = true; g.add(b);
     for (let i = 0; i < n; i++) { M.makeRotationY(a); M.setPosition((r - 0.045) * Math.cos(a), -depth - 0.05 + (i + 0.5) * Math.PI * m, -(r - 0.045) * Math.sin(a)); teeth.setMatrixAt(k++, M); }
   }
   teeth.castShadow = true; g.add(teeth); g.name = 'crémaillères'; return g;
@@ -252,7 +253,7 @@ export function racks({ r, depth = 3.8, angles, m = 0.0265 }) {
 /** pignons du plateau qui roulent sur les crémaillères ; set(dy) : déplacement vertical du plateau → rotation */
 export function rackPinions({ r, angles, m = 0.0265, parent, y = -0.1 }) {
   const rp = m * 6, list = angles.map(a => {
-    const holder = new THREE.Group(); holder.rotation.y = a; holder.position.y = y; parent.add(holder);
+    const holder = new THREE.Group(); holder.rotation.y = a; holder.position.y = y; holder.userData.organe = true; parent.add(holder);
     const axis = new THREE.Group(); axis.position.x = r - 0.08 - rp; axis.rotation.x = Math.PI / 2; holder.add(axis);
     const p = gear({ N: 12, m, thick: 0.06, mat: steel(), axle: false }); p.position.y = -0.03; axis.add(p);
     const arm = new THREE.Mesh(rbox(r * 0.6, 0.05, 0.05, 0.008), bluedSteel()); arm.position.set(r * 0.55, 0.05, 0); arm.castShadow = true; holder.add(arm);
@@ -292,7 +293,7 @@ export function governor({ h = 0.24, mat = brass(), steelMat = steel(), ball = g
     sleeve.position.y = ys;
   };
   g.userData.set(0, 0);
-  return g;
+  g.userData.organe = true; return g;
 }
 
 /**
@@ -319,7 +320,7 @@ export function balance({ r = 0.12, mat = gilt(), bridgeMat = steel({ kind: 'lin
   m(new THREE.CylinderGeometry(0.012, 0.012, 0.006, 24), gilt()).position.y = 0.077;
   m(new THREE.SphereGeometry(0.006, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), RUBY()).position.y = 0.08;
   g.userData.set = phase => { wheel.rotation.y = Math.sin(phase * Math.PI * 2) * 2.4; };
-  return g;
+  g.userData.organe = true; return g;
 }
 
 // ═══════════════ mouvements intermittents, vis, vérins : ce qui assemble un monument pièce à pièce ═══════════════
@@ -378,7 +379,7 @@ export function genevaDrive({ n = 6, C = 0.3, thick = 0.02, mat = steel(), starM
   g.userData = { C, n, driver, star, Rc, Rs };
   g.userData.set = u => { driver.rotation.y = 2 * Math.PI * (u - 0.5); star.rotation.y = genevaAngle(u, n); };
   g.userData.set(0);
-  return g;
+  g.userData.organe = true; return g;
 }
 
 /**
@@ -392,26 +393,41 @@ export function leadScrew({ r = 0.012, h = 0.5, pitch = 0.012, mat = steel({ kin
   for (let i = 0; i <= turns * seg; i++) { const a = i / seg * Math.PI * 2; pts.push(new THREE.Vector3(r * 0.86 * Math.cos(a), i / seg * pitch, -r * 0.86 * Math.sin(a))); }
   const thread = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), Math.ceil(turns * seg), r * 0.2, 6), mat); thread.castShadow = true; g.add(thread);
   g.userData = { pitch, h }; g.userData.set = lift => { g.rotation.y = 2 * Math.PI * lift / pitch; };
-  return g;
+  g.userData.organe = true; return g;
 }
 
 /**
- * Vérin télescopique (corps et tige) entre deux points du repère de son parent : set(a, b), a et b des Vector3.
- * len : longueur du corps, rodLen : de la tige ; le vérin couvre les écartements de len (un peu plus) à len + rodLen.
+ * Vérin télescopique entre deux points du repère de son parent : set(a, b), a et b des Vector3.
+ * dMin, dMax : écartements extrêmes des œils. Corps, fourreaux (autant que la course l'exige) et tige mesurent
+ * chacun ≈ 0,9·dMin : rien ne dépasse jamais par l'arrière du corps. (Forme ancienne { len, rodLen } acceptée.)
  */
 const _up = new THREE.Vector3(0, 1, 0), _dv = new THREE.Vector3();
-export function jack({ len = 0.1, rodLen = len, r = 0.0045, mat = steel({ kind: 'linear' }), rodMat = steel(), eyeMat = bluedSteel() } = {}) {
+export function jack({ dMin, dMax, len, rodLen, r = 0.0045, mat = steel({ kind: 'linear' }), rodMat = steel(), eyeMat = bluedSteel() } = {}) {
+  // course de dMin à dMax (distance entre les deux œils). Ancienne forme { len, rodLen } : convertie.
+  if (dMin == null) { dMin = len / 0.88; dMax = Math.max(dMin, len + rodLen * 0.85); }
+  const L = dMin * 0.88, R = dMin * 0.9, ov = 0.12 * L, span = Math.max(1e-6, dMax - dMin);
+  // télescopique : autant de fourreaux que la course l'exige ; aucune pièce ne sort jamais par l'arrière du corps
+  const n = Math.max(1, Math.ceil(span / (0.67 * dMin)));
   const g = new THREE.Group(); g.name = 'vérin';
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 16), mat); body.position.y = len / 2; body.castShadow = true; g.add(body);
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.25, r * 1.25, r * 1.2, 16), eyeMat); collar.position.y = len - r * 0.6; g.add(collar);
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.55, rodLen, 12), rodMat); rod.castShadow = true; g.add(rod);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 16), mat); body.position.y = L / 2; body.castShadow = true; g.add(body);
+  const collarGeo = rr => new THREE.CylinderGeometry(rr * 1.25, rr * 1.25, rr * 1.2, 16);
+  const collar = new THREE.Mesh(collarGeo(r), eyeMat); collar.position.y = L - r * 0.6; g.add(collar);
+  const sleeves = []; for (let i = 1; i < n; i++) {
+    const rr = r * (1 - 0.4 * i / n), sl = new THREE.Group(); g.add(sl);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, L, 16), rodMat); m.position.y = L / 2; m.castShadow = true; sl.add(m);
+    const c = new THREE.Mesh(collarGeo(rr), eyeMat); c.position.y = L - rr * 0.6; sl.add(c); sleeves.push(sl);
+  }
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.5, r * 0.5, R, 12), rodMat); rod.castShadow = true; g.add(rod);
   const eye = new THREE.SphereGeometry(r * 1.15, 12, 8), e0 = new THREE.Mesh(eye, eyeMat), e1 = new THREE.Mesh(eye, eyeMat); g.add(e0, e1);
+  e0.userData.range = e1.userData.range = true;            // les œils se logent dans leurs chapes (contact voulu)
+  g.userData.eyes = [e0, e1];
   g.userData.set = (a, b) => {
-    _dv.subVectors(b, a); const d = _dv.length();
+    _dv.subVectors(b, a); const d = _dv.length(), x = Math.max(0, d - dMin);
     g.position.copy(a); g.quaternion.setFromUnitVectors(_up, _dv.normalize());
-    rod.position.y = d - rodLen / 2; e1.position.y = d;
+    sleeves.forEach((sl, i) => { sl.position.y = x * (i + 1) / n; });
+    rod.position.y = d - R / 2; e1.position.y = d;
   };
-  return g;
+  g.userData.organe = true; return g;
 }
 
 /**
@@ -450,10 +466,9 @@ export function umbrella({ r0, r1, h, n = 16, matFor, from, uv = [1, 1], screwMa
       const a = (i + 0.5) / n * Math.PI * 2; A.x += r1 * 0.3 * Math.cos(a); A.z -= r1 * 0.3 * Math.sin(a); jacks[i]?.userData.set(A, B); });
   };
   let dMin = Infinity, dMax = 0; for (let i = 0; i <= 8; i++) { const d = span(i / 8); dMin = Math.min(dMin, d); dMax = Math.max(dMax, d); }
-  const L = dMin * 0.88, RL = Math.max(dMax - L * 0.85, L * 0.4);
-  gores.forEach(() => { const j = jack({ len: L, rodLen: RL, r: Math.max(0.0025, r0 * 0.008) }); g.add(j); jacks.push(j); });
-  g.userData.top = h * 0.92; g.userData.set(1);
-  return g;
+  gores.forEach(() => { const j = jack({ dMin, dMax, r: Math.max(0.0025, r0 * 0.008) }); g.add(j); jacks.push(j); });
+  g.userData.top = h * 0.92; g.userData.screw = scr; g.userData.set(1);
+  g.userData.organe = true; return g;
 }
 
 /**
@@ -465,6 +480,7 @@ export function jackBetween(parent, A, anchor, pose, { r = 0.004, samples = 9, .
   const B = new THREE.Vector3(), at = () => { parent.updateWorldMatrix(true, true); B.setFromMatrixPosition(anchor.matrixWorld); parent.worldToLocal(B); return B; };
   let dMin = Infinity, dMax = 0;
   for (let i = 0; i < samples; i++) { pose(i / (samples - 1)); const d = at().distanceTo(A); dMin = Math.min(dMin, d); dMax = Math.max(dMax, d); }
-  const len = dMin * 0.88, j = jack({ len, rodLen: Math.max(dMax - len * 0.85, len * 0.4), r, ...o }); parent.add(j);
+  const j = jack({ dMin, dMax, r, ...o }); parent.add(j);
+  j.userData.eyes[1].userData.range = [anchor.parent];   // l'œil haut se loge dans la chape de la pièce menée
   return { jack: j, update: () => j.userData.set(A, at()) };
 }
