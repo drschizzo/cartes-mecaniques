@@ -14,10 +14,10 @@ est en y ≈ 0 et 1 unité ≈ 1/24 de la largeur de la carte (mesure tout en un
 
 | Appel | Rôle |
 |---|---|
-| `const { world, scene, camera, renderer } = await setup({ duration: D, background })` | crée le rendu (WebGPU, repli WebGL2), l'environnement d'atelier, le soleil (ombre 4096², ±7,5 unités) et la post-production. Ajoute tout à `world`. |
+| `const { world, scene, camera, renderer } = await setup({ duration: D, background })` | crée le rendu (WebGPU, repli WebGL2), l'environnement d'atelier, le soleil (ombre 8192² en qualité haute, 4096² sinon, `?shadow=` pour forcer ; cadre ajusté une fois sur la sphère englobante de la scène et calé sur la grille des texels, donc stable) et la post-production. Ajoute tout à `world`. |
 | `onUpdate(t => { … })` | pose la scène à l'instant `t ∈ [0, D)`. La fonction doit être **pure** : elle ne dépend que de `t`. Plusieurs sont permises. |
 | `cameraPath(t => ({ pos, target, fov?, focus?, aperture?, bokeh? }))` | la caméra. La mise au point (`focus`) vaut par défaut la distance à `target` : vise le sujet. La profondeur de champ suit une lentille mince, donc les plans larges sont nets et les gros plans ont un fond flou. |
-| `sunPath(t => ({ pos, target?, color?, power? }))` | le soleil, qui donne la seule ombre portée. Garde-le bas (élévation 0,4 à 0,6 rad) pour des ombres longues. |
+| `sunPath(t => ({ pos, target?, color?, power? }))` | le soleil, qui donne la seule ombre portée. Garde-le bas (élévation 0,4 à 0,6 rad) pour des ombres longues, et **garde sa direction fixe** (ne fais varier que `color`) : sinon les ombres fines ondulent et sautent. |
 | `look(t => ({ exposure, … }))` | fait varier des réglages de `LOOK` dans la boucle. |
 | `LOOK` | réglages d'image : `exposure, env, sunColor, sunPower, fill, fov, aperture, bokeh, sharpen, bloom, bloomThreshold, grain, vignette, ca, gi, ao, ssr, motionBlur`. Modifie-les avant `run()`. |
 | `run({ duration })` | lance le lecteur (Espace pour la pause, ←/→ pour ±1 s) ; en capture, expose `window.renderAt`. |
@@ -39,6 +39,13 @@ mouvement pour cette image.
 - `spring(t, a, b, wobble)` : arrivée avec un rebond amorti (un mécanisme qui se verrouille).
 - `track(keys, t)` : images-clés avec un arrêt à chaque clé. `loopSpline(keys, t, D)` : spline périodique sans arrêt,
   faite pour la caméra ; la dernière clé est à `D` et égale à la première.
+- `flight(keys, D, { blur = 1.1 })` : **la caméra**. `keys = [[t, [px, py, pz, tx, ty, tz]], …]`, la dernière à `D`
+  égale à la première. L'interpolation se fait en coordonnées d'orbite (cible, azimut déroulé, élévation, log de la
+  distance), par une spline périodique lissée dans le temps (`blur` en secondes) : la caméra ne coupe jamais au-dessus
+  de sa cible et n'accélère pas brusquement. Renvoie `t → [px, py, pz, tx, ty, tz]`.
+- `orbitKey(target, azDeg, elDeg, d)` : écrit une clé par sa cible, son azimut (0 = +x, 90 = +z… sens trigonométrique
+  vu de dessus), son élévation et sa distance. Fais tourner l'azimut dans un seul sens sur la boucle (une orbite
+  complète = 360° de plus à la dernière clé).
 - `cyc(t, n, D)` : phase 0 à 1, avec n cycles entiers par boucle (pour les rotations continues qui doivent boucler).
 - `seed(n)`, puis `rnd()`, `R(a, b)`, `pick(arr)` : hasard déterministe. **N'utilise jamais `Math.random`.**
 - Bruits : `vnoise, fbm(x, y, octaves, s), ridged(...)` (relief montagneux), `voronoi(x, y, s) → { d1, d2, id }`,
@@ -101,6 +108,21 @@ mouvement pour cette image.
 - `racks({ r, depth, angles })` : crémaillères le long d'un puits rond. `rackPinions({ r, angles, parent, y })` renvoie
   `{ set(dy) }` : les pignons du plateau roulent dessus quand le plateau monte. Ces pignons verticaux montent à
   y + 0,17 : sous un monument plus étroit que son plateau, passe `y: -0.26` pour qu'ils restent sous le plateau.
+- **Organes qui assemblent un monument** (voir `SKILL.md`, « Un monument s'assemble ») :
+  - `genevaDrive({ n, C, thick, mat, starMat, pinMat })` : croix de Malte, étoile à n fentes à la distance C de la
+    manivelle (disque de verrouillage, bras, doigt). `.userData.set(u)` avec u = tours de manivelle. Pose-la sur l'axe
+    d'un pignon qui engrène le train (y au-dessus des roues), tourne le groupe (`rotation.y`) pour envoyer l'étoile à
+    l'écart des autres roues, et ajoute un pilier sous l'étoile.
+  - `genevaSteps(u, n)` : nombre de crans avancés (continu : le cran se fait entre frac(u) ≈ 0,31 et 0,69 pour n = 8,
+    0,33–0,67 pour n = 6). Un étage par cran ; le déploiement de l'étage j se fait juste après :
+    `smooth((u - (j + 0.69)) / 0.5)`. `genevaAngle(u, n)` : l'angle de l'étoile.
+  - `leadScrew({ r, h, pitch, mat })` : vis-mère verticale ; `.userData.set(lift)` la fait tourner de 2π·lift/pitch.
+  - `jack({ len, rodLen, r, mat, rodMat, eyeMat })` : vérin ; `.userData.set(a, b)` (deux points locaux).
+  - `jackBetween(parent, A, anchor, pose, { r, samples })` : vérin entre un point fixe A (dans `parent`) et un
+    `Object3D` d'ancrage porté par la pièce mobile ; il se dimensionne en échantillonnant `pose(k)` sur [0, 1].
+    Renvoie `{ jack, update }` : appelle `update()` après avoir posé la pièce à chaque image.
+  - `umbrella({ r0, r1, h, n, matFor, from, uv, screwMat })` : coupole ou flèche en fuseaux articulés à la base
+    (droits « en tulipe » à 0, fermés à 1), vis centrale, collier et vérins ; `.userData.set(k)`, `.userData.top`.
 - Bas niveau : `gearShape`, `plate(shape, depth, { S })` (extrusion couchée dans XZ, UV centrés), `screwHead`,
   `circlePath`.
 
@@ -154,10 +176,17 @@ mouvement pour cette image.
   quand elle franchit la surface : `r.deploy(smooth((r.y0 + lift.position.y - 0.03) / 0.3))`.
 - `new LineArcade({ parent, x0, y0, z0, length, n, colR, h, rise, thick, mat, depthIn, ry, ends })` : une arcature
   droite face à +z, avec `.deploy(k)`.
+- `foldingRoof({ L, w, h, over, thick, mat, uvU })` : toit à deux pans articulés à l'égout (faîtage selon x, posé sur
+  y = 0, sur l'arase des murs). `.userData.set(k)` : 0 pans dressés à la verticale, 1 toit fermé.
+  `.userData.hinges` = `[[charnière, côté], …]` pour y accrocher les vérins (ancrage dans la charnière, voir le modèle).
 - `gableRoofGeo(L, w, h)` : toit à deux pans, faîtage selon x, posé sur y = 0. `gableWallGeo(w, h, t)` : un pignon.
   `apseGeo(r, h)` renvoie `{ wall, cap }`. `domeGeo(r, h, { lantern })`. `pinnacleGeo(r, h)`.
 - `instances(geo, mat, [[x, y, z, ry, sx, sy, sz], …], parent)` : toutes les répétitions (baies, merlons, statues,
   rivets).
+- Dans `carte.js`, `instanceWave(im, key, place, { spread })` anime une vague sur un `InstancedMesh` (maisons, merlons,
+  courtines) : `key(p, i)` donne l'instant de passage de chaque instance (de 0 à 1, par exemple l'angle autour du
+  monument), `place` est `instanceWave.rise(depth)` (sort du sol), `.grow()` (se dresse) ou `.fold(hinge)` (se relève
+  autour d'une charnière : `hinge(i) → { h, d, angle }`). Renvoie `set(k)`.
 - `mergeGeometries` (de three) : fusionne les pièces statiques d'un même matériau.
 
 ## Pièges connus
@@ -173,8 +202,12 @@ mouvement pour cette image.
   (z-fighting). Les bateaux en dépendent : `y = max(fond, eau)`, gîte quand ils sont échoués.
 - **Le brossage suit l'axe u des UV** (le x local d'un `bevelBox`) : modèle une barre selon x, puis tourne-la
   (`ry`). Une barre brossée en travers étire son reflet sur toute sa longueur, en une ligne blanche.
-- **Les ombres ne couvrent que ±7,5 unités** autour de `target` (soleil) : garde l'action dans cette zone, ou déplace
-  `target` avec la caméra.
+- **Le cadre d'ombre couvre toute la scène** (sphère englobante calculée au premier rendu) : une carte de 26 unités
+  donne environ 3 mm par texel en 8192². Ne fais pas suivre la caméra au soleil : le cadre bougerait et les ombres
+  scintilleraient.
+- **`worldToLocal` ne met à jour que les parents** (`updateWorldMatrix(true, false)`) : avant de lire la matrice d'un
+  ancrage porté par une pièce que tu viens de poser, appelle `racine.updateWorldMatrix(true, true)`, sinon tu lis la
+  pose de l'image précédente (vérins de plusieurs unités de long).
 - **Budget des cibles de rendu en WebGPU** : 8 octets par cible (même RGBA8), 32 au plus par défaut, soit 4 cibles.
   La passe MRT en utilise déjà 4 (couleur, albédo + métallicité, normale + rugosité, vitesse). N'ajoute pas de
   cible : range une nouvelle donnée dans un canal libre. WebGL2 n'a pas cette limite, donc une capture sans GPU ne
@@ -194,5 +227,8 @@ mouvement pour cette image.
   - `solide` : contrôlé aussi contre sa propre unité ;
   - `porte` : porté par une autre instance, comme un toit sur une maison ;
   - `scatter` et `decor` : posés par le moteur sur les villes, arbres et remparts, et sur le cadre.
+- `motion(D, { dt })` (`window.motion()`) parcourt la boucle et mesure la vitesse au primitif des roues visibles,
+  la vitesse du regard, l'orbite et les à-coups de la caméra (seuils dans `SKILL.md`). `audit` l'imprime en ligne
+  `mouvement`.
 - `window.audit([t…])` et `window.setNear(n)` sont exposés par `run()`. `audit(t)` et `summarize()` s'importent aussi
   depuis `'cartes'`.

@@ -15,24 +15,27 @@
 //  · Libertés : échelles comprimées (la cathédrale ≈ moitié de sa longueur relative, le baptistère moins haut que la tour),
 //    relief et distances stylisés ; le mécanisme est imaginaire.
 //
-// BOUCLE (42 s)
-//   0.0  survol de la carte ; diaphragmes et trappe fermés
-//   2.4  le diaphragme de la tour s'ouvre ; 4.0 la tour monte, ses galeries se déploient ; 12.0 chambre des cloches
-//   7.5  le diaphragme du baptistère s'ouvre ; 9.0 le baptistère monte, sa loggia gothique sort ; 14.6 la coupole se pose
-//  11.0  la trappe de la cathédrale s'ouvre ; 12.5 la cathédrale monte ; 17.6 le transept se déploie, les toits se
-//        rabattent, la coupole sort, les loggias de la façade avancent
-//  19.5  la tour prend son inclinaison ; 21–28 les cloches sonnent ; gros plans
-//  28–39 tout se range dans l'ordre inverse ; 39.4 la carte est refermée
+// BOUCLE (48 s) — un seul moteur : la manivelle d'une croix de Malte, qui tourne à vitesse constante de 4,0 à 16,8 s
+//   0.0  survol de la carte ; diaphragmes et trappes fermés
+//   1.6  le diaphragme de la tour s'ouvre ; 4.0 la manivelle démarre : la tour sort d'un cran par tour, les six
+//        galeries puis le rez-de-chaussée ; à chaque arrêt la galerie sortie déploie ses colonnes ; 16.6 les cloches
+//   8.6  la trappe de la cathédrale s'ouvre ; 10.0 elle monte sur quatre vis-mères ; 16.2 des vérins rabattent les
+//        toits, la coupole et les loggias sortent
+//  10.4  le baptistère monte ; 17.4 sa calotte monte sur la vis centrale ; 18.4 les seize fuseaux se referment
+//  12.2  le Camposanto monte ; 18.4 ses toits se rabattent sur leurs vérins
+//  22.0  la tour prend son inclinaison ; 25–30 les cloches sonnent
+//  30.6–47.4 tout se range dans l'ordre inverse (la manivelle repart en arrière de 32,4 à 45,2 s) ; 47.4 la carte est refermée
 import {
   THREE, setup, run, onUpdate, cameraPath, sunPath, look,
   lerp, smooth, ease, hold, spring, loopSpline, seed, fbm, ridged, segDist, polyDist,
   brass, oldBrass, copper, steel, bluedSteel, bronze, gilt, iron, marbleMat, woodMat, feltMat, tileRoofMat, leadRoofMat,
   gear, GearTrain, crownGear, circlePath, governor, balance, cyc, iris, slidingDoors, well, racks, rackPinions, engravedBrass, engrave,
+  genevaDrive, genevaSteps, leadScrew, jackBetween, umbrella, flight, prog,
   reliefMap, mapFrame, scatterTowns, scatterTrees, cityWall,
   lathe, mesh, bevelBox, bevelCylinder, archGeo, corniceGeo, RingColonnade, LineArcade, gableRoofGeo, gableWallGeo, apseGeo, domeGeo, pinnacleGeo, instances, stoneBox, stoneCylinder, uvScale,
 } from 'cartes';
 
-const D = 42;
+const D = 48;
 const { world } = await setup({ duration: D });
 seed(1173);
 const MOD = 0.0265;
@@ -68,6 +71,13 @@ const gD = gear({ N: 12, m: MOD, mat: bluedSteel(), axle: false }); train.addCoa
 const gE = train.addMeshed(gear({ N: 30, m: MOD, thick: 0.035, spokes: 5, mat: oldBrass(), hubMat: steel() }), gD, -62 * Math.PI / 180, DECK + 0.045);
 const gF = train.addMeshed(gear({ N: 20, m: MOD, mat: brass(), hubMat: bluedSteel() }), crown, 285 * Math.PI / 180, DECK);
 const gG = train.addMeshed(gear({ N: 44, m: MOD, spokes: 6, mat: oldBrass(), hubMat: steel() }), gF, 320 * Math.PI / 180, DECK);
+// la croix de Malte : un pignon de 8 dents engrène la roue gA et porte la manivelle ; l'étoile à 8 fentes avance d'un
+// cran par tour. Un tour de l'étoile = la tour entière : 6 galeries, puis le rez-de-chaussée en deux crans.
+const gGen = train.addMeshed(gear({ N: 8, m: MOD, mat: steel(), axle: false }), gA, 10 * Math.PI / 180, DECK);
+const GEN_PSI = -30 * Math.PI / 180, geneva = genevaDrive({ n: 8, C: 0.32 });
+geneva.position.set(gGen.position.x, DECK + 0.05, gGen.position.z); geneva.rotation.y = GEN_PSI; geneva.name = 'croix de Malte';
+{ const sx = gGen.position.x + 0.32 * Math.cos(GEN_PSI), sz = gGen.position.z - 0.32 * Math.sin(GEN_PSI);
+  mesh(bevelCylinder(0.016, DECK + 0.05, { b: 0.002, seg: 32 }), steel(), world, { x: sx, z: sz }).name = 'pilier de l\'étoile'; }
 // la chaîne court vers l'ouest au nord de la trappe, puis une roue intermédiaire calculée attaque la couronne du baptistère
 const mats = [oldBrass(), brass(), copper(), steel(), brass()];
 const chain1 = train.route(crown, -1.15, -1.58, { sizes: [18, 14, 16], mats });
@@ -79,10 +89,14 @@ const baptArt = art((g, K) => {
 const baptCrown = crownGear({ N: 58, m: MOD, rIn: BAPT.r - 0.05, mat: baptArt, S: 0.85, screws: 18 });
 baptCrown.position.set(BAPT.x, DECK, BAPT.z);
 const idler = train.link(chain2.at(-1), baptCrown, { mat: copper(), side: 'north' });
-const allGears = [crown, gA, gB, gC, gD, gE, gF, gG, ...chain1, ...chain2, idler, baptCrown];
-allGears.forEach(g => world.add(g));
+const allGears = [crown, gA, gB, gC, gD, gE, gF, gG, gGen, ...chain1, ...chain2, idler, baptCrown];
+allGears.forEach(g => world.add(g)); world.add(geneva);
 { const p = mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.05, 24), steel(), world); p.position.set(gE.position.x, 0.024, gE.position.z); }
-const nearGear = (x, z, pad = 0.06) => allGears.some(g => Math.hypot(x - g.position.x, z - g.position.z) < g.userData.ra + pad);
+const GEN_STAR = [gGen.position.x + 0.32 * Math.cos(GEN_PSI), gGen.position.z - 0.32 * Math.sin(GEN_PSI)];
+const nearGear = (x, z, pad = 0.06) => allGears.some(g => Math.hypot(x - g.position.x, z - g.position.z) < g.userData.ra + pad) || Math.hypot(x - GEN_STAR[0], z - GEN_STAR[1]) < 0.42 + pad;
+// le train n'a qu'un moteur : la manivelle de la croix. θ (angle de la couronne) pour u tours de manivelle
+train.set(0); const gen0 = gGen.rotation.y; train.set(1); const genK = gGen.rotation.y - gen0;
+const thetaFor = u => (2 * Math.PI * (u - 0.5) + GEN_PSI - gen0) / genK;
 
 // ═══════════════════════════════ LA CARTE ═══════════════════════════════
 const MW = 24, MH = 16;
@@ -226,10 +240,12 @@ yb += 0.2; mesh(corniceGeo(Rb * 0.4, Rb * 0.93, 0.03), marble, baptLift, { y: yb
 // coupole tronconique : tuiles à l'est (+x), plomb à l'ouest ; calotte et statue
 const dome = new THREE.Group(); dome.position.y = yb; baptLift.add(dome); dome.name = 'coupole'; const yDome = yb;
 const coneTop = Rb * 0.42, coneH = 0.36;
-const half = (start) => uvScale(new THREE.CylinderGeometry(coneTop, Rb * 0.9, coneH, 64, 1, true, start, Math.PI), 4, 2).translate(0, coneH / 2, 0);
-mesh(half(0), tiles, dome); mesh(half(Math.PI), lead, dome);       // theta 0..π : côté +x (est)
-mesh(domeGeo(coneTop * 1.02, 0.13, { lantern: 0.3 }), lead, dome, { y: coneH });
-mesh(lathe([[0, 0.09], [0.012, 0.09], [0.02, 0.05], [0.03, 0.02], [0.03, 0], [0, 0]], 24), bronze(), dome, { y: coneH + 0.12 });
+// seize fuseaux articulés sur la corniche : droits en couronne pendant la montée, une vis centrale et ses vérins les
+// rabattent ; la calotte et la statue montent d'abord sur la vis jusqu'au sommet
+const umb = umbrella({ r0: Rb * 0.9, r1: coneTop, h: coneH, n: 16, matFor: a => Math.cos(a) > 0 ? tiles : lead, uv: [0.5, 2] }); dome.add(umb);
+const cap = new THREE.Group(); dome.add(cap); cap.name = 'calotte';
+mesh(domeGeo(coneTop * 1.02, 0.13, { lantern: 0.3 }), lead, cap);
+mesh(lathe([[0, 0.09], [0.012, 0.09], [0.02, 0.05], [0.03, 0.02], [0.03, 0], [0, 0]], 24), bronze(), cap, { y: 0.12 });
 const SINK_B = yb + coneH + 0.27;
 
 // ═══════════════════════════════ LA CATHÉDRALE ═══════════════════════════════
@@ -237,11 +253,12 @@ const SINK_B = yb + coneH + 0.27;
 const duomoLift = new THREE.Group(); duomoLift.position.set(DUOMO.x, 0, DUOMO.z); world.add(duomoLift); duomoLift.name = 'cathédrale';
 mesh(bevelBox(DUOMO.w - 0.03, 0.06, DUOMO.d - 0.03), oldBrass({ kind: 'linear' }), duomoLift, { y: -0.03 });
 mesh(bevelBox(DUOMO.w - 0.1, 0.008, DUOMO.d - 0.1), feltMat('#4a6430', 6), duomoLift, { y: 0.004 });
-const screws = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.6, 24), steel({ kind: 'linear' }), duomoLift, { x: sx * (DUOMO.w / 2 - 0.12), y: -0.86, z: sz * (DUOMO.d / 2 - 0.12) }));
+// quatre vis-mères filetées portent le plateau (visibles dans la trappe pendant la montée)
+const screws = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => { const v = leadScrew({ r: 0.035, h: 1.6, pitch: 0.05 }); v.position.set(sx * (DUOMO.w / 2 - 0.12), -1.66, sz * (DUOMO.d / 2 - 0.12)); duomoLift.add(v); return v; });
 const duomo = new THREE.Group(); duomo.position.y = 0.008; duomoLift.add(duomo);
 const XF = -1.3, XC = 0.42, XE = 1.0, NAVE_W = 0.34, AISLE_W = 0.2, NAVE_H = 0.62, AISLE_H = 0.38, TR_W = 0.36, TR_H = 0.56, TR_L = 0.7, naveLen = XE - XF;
 mesh(stoneBox(naveLen, NAVE_H, NAVE_W, 0.5), striped, duomo, { x: (XF + XE) / 2 });
-const roofs = [];
+const roofs = [], roofJacks = [];
 for (const s of [-1, 1]) {
   mesh(stoneBox(naveLen - 0.02, AISLE_H, AISLE_W * 2, 0.5), striped, duomo, { x: (XF + XE) / 2 + 0.01, z: s * (NAVE_W / 2 + AISLE_W) });
   // pan du toit de la nef, articulé à l'égout : debout pendant la montée, il se rabat ensuite
@@ -250,11 +267,16 @@ for (const s of [-1, 1]) {
     const hinge = new THREE.Group(); hinge.position.set((x0 + x1) / 2, NAVE_H, s * NAVE_W / 2); duomo.add(hinge); hinge.name = 'toit de la nef';
     const pan = mesh(uvScale(bevelBox(x1 - x0, 0.008, wp), (x1 - x0) * 2.2, 0.5), lead, hinge, { z: -s * wp / 2 });
     hinge.userData = { s, from: Math.PI / 2, final: Math.atan2(0.12, NAVE_W / 2) }; roofs.push(hinge);
+    // deux vérins posés sur l'arase de la nef rabattent le pan (cachés sous le toit une fois fermé)
+    for (const u of [-0.28, 0.28]) { const dx = u * (x1 - x0) + s * 0.025, an = new THREE.Object3D(); an.position.set(dx, -0.006, -s * 0.55 * wp); hinge.add(an);
+      roofJacks.push({ an, A: new THREE.Vector3((x0 + x1) / 2 + dx, NAVE_H + 0.004, -s * 0.03), hinge }); }
   }
   // toit en appentis du bas-côté : articulé contre le mur de la nef, il se rabat aussi
   { const wa = Math.hypot(AISLE_W * 2, 0.1) + 0.03, hinge = new THREE.Group(); hinge.position.set((XF + XE) / 2 + 0.01, AISLE_H + 0.1, s * (NAVE_W / 2 + 0.005)); duomo.add(hinge); hinge.name = 'toit du bas-côté';
     mesh(uvScale(bevelBox(naveLen, 0.007, wa), naveLen * 2.2, 0.6), lead, hinge, { z: s * wa / 2 });
-    hinge.userData = { s, from: -Math.PI / 2, final: Math.atan2(0.1, AISLE_W * 2) }; roofs.push(hinge); }   // debout contre la nef → rabattu
+    hinge.userData = { s, from: -Math.PI / 2, final: Math.atan2(0.1, AISLE_W * 2) }; roofs.push(hinge);   // debout contre la nef → rabattu
+    for (const u of [-0.3, 0, 0.3]) { const an = new THREE.Object3D(); an.position.set(u * naveLen, -0.006, s * 0.5 * wa); hinge.add(an);
+      roofJacks.push({ an, A: new THREE.Vector3((XF + XE) / 2 + 0.01 + u * naveLen, AISLE_H + 0.004, s * (NAVE_W / 2 + 2 * AISLE_W - 0.05)), hinge }); } }
 }
 for (const x of [XF + 0.01, XE]) mesh(gableWallGeo(NAVE_W + 0.02, 0.12, 0.02), striped, duomo, { x, y: NAVE_H });
 // transept : deux bras à abside, de part et d'autre de la croisée
@@ -298,6 +320,8 @@ const facadeTiers = [
 ];
 instances(new THREE.SphereGeometry(0.014, 12, 8), gilt(), [[0.03, NAVE_H + 0.14, 0], [0.03, AISLE_H + 0.2, -FW / 2 + 0.02], [0.03, AISLE_H + 0.2, FW / 2 - 0.02]], facade);
 const SINK_D = NAVE_H + 0.56;
+const setRoofs = k => roofs.forEach(h => { h.rotation.x = h.userData.s * lerp(h.userData.from, h.userData.final, k); });
+roofJacks.forEach(j => { Object.assign(j, jackBetween(duomo, j.A, j.an, setRoofs, { r: 0.0035 })); });
 
 // ═══════════════════════════════ LE CAMPOSANTO ═══════════════════════════════
 // cloître rectangulaire fermé (≈ 126 × 52 m) : mur extérieur à arcature aveugle, préau intérieur à grandes baies,
@@ -307,7 +331,7 @@ const campoDoors = slidingDoors({ w: CAMPO.w, d: CAMPO.d, mat: oldBrass({ kind: 
 const campoLift = new THREE.Group(); campoLift.position.set(CAMPO.x, 0, CAMPO.z); world.add(campoLift); campoLift.name = 'Camposanto';
 mesh(bevelBox(CAMPO.w - 0.04, 0.06, CAMPO.d - 0.04), oldBrass({ kind: 'linear' }), campoLift, { y: -0.03 });
 const CL = CAMPO.w - 0.22, CD = CAMPO.d - 0.2, CH = 0.2, CT = 0.035, CG = 0.13;        // longueur, largeur, hauteur, épaisseur des murs, galerie
-const campoRoofs = [];
+const campoRoofs = [], campoJacks = [];
 {
   const g = new THREE.Group(); g.position.y = 0.0; campoLift.add(g);
   // mur extérieur
@@ -329,7 +353,9 @@ const campoRoofs = [];
     const holder = new THREE.Group(); holder.position.set(x, CH, z); holder.rotation.y = ry; g.add(holder);
     const hinge = new THREE.Group(); holder.add(hinge); hinge.name = 'toit du Camposanto';
     const wr = CG + CT + 0.025; mesh(uvScale(bevelBox(len, 0.007, wr), len * 2.2, 0.5), lead, hinge, { z: wr / 2 });
-    hinge.userData = { from: -Math.PI / 2 + 0.02, final: pitch }; campoRoofs.push(hinge);
+    hinge.userData = { from: -Math.PI / 2 + 0.02, final: pitch, holder }; campoRoofs.push(hinge);
+    // trois vérins contre la face intérieure du mur extérieur
+    for (const u of [-0.3, 0, 0.3]) { const an = new THREE.Object3D(); an.position.set(u * len, -0.005, wr * 0.5); hinge.add(an); campoJacks.push({ an, A: new THREE.Vector3(u * len, -0.07, CT + 0.005), holder }); }
   }
   // tabernacle à coupole au-dessus de la porte est
   const tab = new THREE.Group(); tab.position.set(CL / 2 - 0.08, CH, 0); g.add(tab); tab.name = 'tabernacle';
@@ -339,6 +365,8 @@ const campoRoofs = [];
   for (const s of [-1, 1]) mesh(bevelBox(0.012, 0.09, 0.05), bronze(), g, { x: s * (CL / 2 + 0.004) - (s > 0 ? 0 : 0), y: 0.045, z: 0 });
 }
 const SINK_C = CH + 0.25;
+const setCampoRoofs = k => campoRoofs.forEach(h => { h.rotation.x = lerp(h.userData.from, h.userData.final, k); });
+campoJacks.forEach(j => { Object.assign(j, jackBetween(j.holder, j.A, j.an, setCampoRoofs, { r: 0.003 })); });
 
 // ═══════════════════════════════ LA VILLE ET LA CAMPAGNE ═══════════════════════════════
 const avoid = (x, z) => nearGear(x, z) || piazza(x, z, 0.05);
@@ -387,80 +415,86 @@ for (const [k0, k1, ph] of [...SEGS.map((s, i) => [...s, i * 0.37]), [SEGS[0][0]
 }
 
 // ═══════════════════════════════ ANIMATION ═══════════════════════════════
-const oT = t => hold(t, 2.4, 4.2, 37.6, 39.4), lT = t => hold(t, 4.0, 12.0, 33.0, 37.4), bT = t => hold(t, 12.0, 13.2, 31.8, 32.8);
-const tilt = t => spring(t, 19.5, 21.8, 3) - ease(t, 30.6, 31.6);
-const oB = t => hold(t, 7.5, 9.0, 36.0, 37.4), lB = t => hold(t, 9.0, 15.0, 31.0, 35.6), dB = t => hold(t, 14.6, 16.0, 30.2, 31.2);
-const oD = t => hold(t, 11.0, 12.6, 35.4, 36.8), lD = t => hold(t, 12.5, 18.5, 30.0, 34.6);
-const oC = t => hold(t, 13.6, 15.0, 33.4, 34.8), lC = t => hold(t, 14.8, 19.6, 28.0, 32.6), rC = t => hold(t, 19.4, 20.8, 26.8, 28.0);
-const roofT = t => hold(t, 18.4, 19.6, 28.4, 29.4), cupT = t => hold(t, 18.9, 20.2, 28.0, 28.8), facT = t => hold(t, 18.0, 20.6, 28.2, 29.6);
-const TILT = 3.97 * Math.PI / 180;
-const drive = t => (0.35 * oT(t) + 1.3 * lT(t) + 0.3 * oB(t) + 0.8 * lB(t) + 0.3 * oD(t) + 0.9 * lD(t) + 0.25 * oC(t) + 0.6 * lC(t) + 0.08 * tilt(t) + 0.05 * bT(t)) * Math.PI * 2;
+// Un seul moteur : la manivelle de la croix de Malte tourne à vitesse constante pendant l'assemblage (huit tours), et
+// tout le train tourne avec elle. La tour monte cran par cran ; à chaque arrêt, la galerie sortie déploie ses colonnes.
+/** 0 → 1 sur [a, b] à vitesse constante, accélération et freinage sur r secondes (trapèze de vitesse) */
+const trap = (t, a, b, r = 0.6) => { const T = b - a, x = Math.min(Math.max(t - a, 0), T), v = 1 / (T - r); if (x < r) return v * x * x / (2 * r); if (x > T - r) { const y = T - x; return 1 - v * y * y / (2 * r); } return v * (x - r / 2); };
+const crank = t => 8 * (trap(t, 4.0, 16.8) - trap(t, 32.4, 45.2));
+const oT = t => hold(t, 1.6, 3.0, 46.0, 47.4), e0T = t => hold(t, 2.6, 4.0, 45.2, 46.2), bT = t => hold(t, 16.6, 17.8, 31.6, 32.4);
+const tilt = t => spring(t, 22.0, 24.2, 3) - ease(t, 30.6, 31.6);
+const oB = t => hold(t, 10.4, 11.8, 40.4, 41.8), lB = t => hold(t, 11.6, 17.4, 35.6, 40.6), capT = t => hold(t, 17.4, 18.6, 34.8, 35.8), umbT = t => hold(t, 18.4, 20.4, 33.4, 35.0);
+const oD = t => hold(t, 8.6, 10.2, 40.6, 42.2), lD = t => hold(t, 10.0, 16.0, 36.0, 40.8);
+const oC = t => hold(t, 12.2, 13.6, 38.4, 39.8), lC = t => hold(t, 13.4, 18.2, 34.0, 38.6), rC = t => hold(t, 18.4, 19.8, 33.0, 34.0);
+const roofT = t => hold(t, 16.2, 17.6, 35.0, 36.0), facT = t => hold(t, 16.0, 18.6, 34.6, 35.8);
+const TILT = 3.97 * Math.PI / 180, GAL = HG6 + 0.04, BASE_STEP = (yBell - 6 * GAL) / 2, S0 = SINK_T - yBell;
+const stepLift = st => Math.min(st, 6) * GAL + Math.max(0, st - 6) * BASE_STEP;
+const drive = t => thetaFor(crank(t));
 onUpdate(t => {
-  // horlogerie : le régulateur s'ouvre avec la vitesse du train ; le balancier bat 21 fois par boucle (boucle exacte)
-  bal.userData.set(cyc(t, 21, D));
+  bal.userData.set(cyc(t, 24, D));
   for (const { b, k0, k1, ph } of boats) {
     const u = 0.5 - 0.5 * Math.cos(2 * Math.PI * (t / D + ph)), p = alongRiver(ARNO, lerp(k0, k1, u)), dir = Math.sin(2 * Math.PI * (t / D + ph)) >= 0 ? 0 : Math.PI;
     b.position.set(p.x, -0.032, p.z); b.rotation.y = p.a + dir;
   }
-  const o = oT(t), L = lT(t), b = bT(t), ti = tilt(t), ob = oB(t), Lb = lB(t), db = dB(t), od = oD(t), Ld = lD(t);
-  const oc = oC(t), Lc = lC(t), rc = rC(t);
-  train.set(drive(t));
-  // le Camposanto
-  campoDoors.userData.set(oc); campoLift.position.y = -SINK_C * (1 - Lc);
-  campoRoofs.forEach(h => { h.rotation.x = lerp(h.userData.from, h.userData.final, rc); });
-  // la tour
-  towerIris.userData.set(o);
-  const ly = -SINK_T * (1 - L); towerLift.position.y = ly; towerPinions.set(ly);
-  towerTilt.rotation.x = TILT * ti;
-  towerRings.forEach(r => r.deploy(smooth((r.y0 + ly + 0.36) / 0.3)));          // déployées dans le puits, avant d'affleurer
-  bell.position.y = yBell - (HB + 0.02) * (1 - b);
-  const swing = ease(t, 21, 22) * (1 - ease(t, 27, 28.5));
+  const U = crank(t), st = genevaSteps(U, 8);
+  train.set(drive(t)); geneva.userData.set(U);
+  // la tour : iris, montée cachée jusqu'à affleurer, puis un cran par tour de manivelle
+  towerIris.userData.set(oT(t));
+  const ly = -SINK_T + S0 * e0T(t) + stepLift(st); towerLift.position.y = ly; towerPinions.set(ly);
+  towerTilt.rotation.x = TILT * tilt(t);
+  // la galerie j (en partant du haut) est sortie au cran j + 1 : elle déploie ses colonnes pendant l'arrêt qui suit
+  for (let j = 0; j < 6; j++) towerRings[6 - j].deploy(smooth((U - (j + 0.69)) / 0.5));
+  towerRings[0].deploy(smooth((U - 7.69) / 0.3));
+  const b = bT(t); bell.position.y = yBell - (HB + 0.02) * (1 - b);
+  const swing = ease(t, 25.0, 26.0) * (1 - ease(t, 29.4, 30.4));
   bells.forEach((p, i) => { p.rotation.x = swing * Math.sin(t * 3.4 + i * 1.3) * 0.35; });
-  // le baptistère
-  baptIris.userData.set(ob);
-  const by = -SINK_B * (1 - Lb); baptLift.position.y = by; baptPinions.set(by);
+  // le baptistère : la calotte monte sur la vis, puis les seize fuseaux se rabattent
+  baptIris.userData.set(oB(t));
+  const by = -SINK_B * (1 - lB(t)); baptLift.position.y = by; baptPinions.set(by);
   baptRings.forEach(r => r.deploy(smooth((r.y0 + by + 0.3) / 0.25)));
   gables.scale.y = Math.max(0.001, smooth((yGables + by) / 0.2));
-  dome.position.y = yDome - 0.3 * (1 - db); dome.scale.setScalar(lerp(0.75, 1, db));
-  // la cathédrale
-  doors.userData.set(od);
-  const dy = -SINK_D * (1 - Ld); duomoLift.position.y = dy; screws.forEach((s, i) => { s.rotation.y = dy * 40 * (i % 2 ? 1 : -1); });
-  const r = roofT(t); roofs.forEach(h => { h.rotation.x = h.userData.s * lerp(h.userData.from, h.userData.final, r); });
+  const kc = capT(t); cap.position.y = coneH * kc; cap.rotation.y = -(1 - kc) * 5;
+  umb.userData.set(umbT(t));
+  // la cathédrale : vis-mères, toits rabattus par leurs vérins, coupole, loggias
+  doors.userData.set(oD(t));
+  const dy = -SINK_D * (1 - lD(t)); duomoLift.position.y = dy; screws.forEach((v, i) => v.userData.set(dy * (i % 2 ? 1 : -1)));
+  setRoofs(roofT(t)); roofJacks.forEach(j => j.update());
   drumCols.deploy(smooth((dy + 0.5) / 0.3));
-  // les loggias de la façade se dressent étage par étage (sans traverser le mur)
   const f = facT(t); facadeTiers.forEach((ft, i) => { if (i) ft.g.scale.y = Math.max(0.001, smooth(f * 5 - (i - 1) * 0.9)); });
   sideArcades.forEach(sa => sa.deploy(smooth((dy + 0.6) / 0.4)));
+  // le Camposanto
+  campoDoors.userData.set(oC(t)); campoLift.position.y = -SINK_C * (1 - lC(t));
+  setCampoRoofs(rC(t)); campoJacks.forEach(j => j.update());
 });
 
-// après le train (le régulateur tourne avec la petite roue d'acier)
-onUpdate(t => { const w = Math.abs(drive(t + 0.05) - drive(t - 0.05)) / 0.1; gov.userData.set(gB.rotation.y, smooth(w / 2.5)); });
+// après le train (le régulateur tourne avec la petite roue d'acier et s'ouvre avec la vitesse de la manivelle)
+onUpdate(t => { const w = Math.abs(crank(t + 0.05) - crank(t - 0.05)) / 0.1; gov.userData.set(gB.rotation.y, smooth(w / 0.7)); });
 
 // ═══════════════════════════════ LUMIÈRE ET CAMÉRA ═══════════════════════════════
 const warm = new THREE.Color('#ffd9a8'), late = new THREE.Color('#ffbf86');
+// soleil de direction fixe (des ombres stables) ; seule sa couleur glisse vers le soir et revient
 sunPath(t => {
-  const k = Math.sin(2 * Math.PI * t / D), az = -2.25 + 0.6 * k, el = 0.5 + 0.1 * Math.cos(2 * Math.PI * t / D), d = 16;
+  const k = Math.sin(2 * Math.PI * t / D), az = -2.25, el = 0.52, d = 16;
   return { pos: [d * Math.cos(el) * Math.cos(az) - 1.5, d * Math.sin(el), -d * Math.cos(el) * Math.sin(az)], target: [-1.5, 0.5, 0], color: warm.clone().lerp(late, (1 - k) / 2) };
 });
 look(t => ({ exposure: 1.0 + 0.06 * Math.sin(2 * Math.PI * t / D) }));
+// un seul mouvement d'ensemble autour de la place, dans un seul sens, une clé toutes les 5 à 6 s ; flight() lisse le
+// tout (pas d'arrêt aux clés, rotation du regard bornée). La caméra arrive sur chaque monument quand il s'assemble.
 const CAM = [
   [0, [7.4, 6.4, 9.6, -1.5, 0.0, 0.4]],
-  [3.5, [3.6, 2.3, 4.6, 0.0, 0.0, 0.0]],
-  [7, [2.0, 0.6, 2.6, 0.0, 0.5, 0.0]],
-  [10.5, [-0.8, 1.5, 2.9, -1.4, 0.9, 0.0]],
-  [14, [-4.6, 1.3, 3.3, -5.35, 0.4, 0.0]],
-  [17.5, [-1.7, 1.25, -4.75, -3.3, 0.2, -2.55]],
-  [21, [-5.9, 0.9, 2.0, -4.2, 0.5, 0.0]],
-  [24.5, [-2.5, 2.2, -3.4, -2.9, 0.5, -1.0]],
-  [28, [1.4, 2.9, -1.3, 0.0, 2.3, 0.1]],
-  [31.5, [3.8, 3.3, 3.5, -1.5, 1.0, 0.0]],
-  [35.5, [4.9, 1.9, 5.3, -1.2, 0.5, 0.0]],
-  [39, [6.6, 4.9, 8.4, -1.4, 0.1, 0.4]],
-  [42, [7.4, 6.4, 9.6, -1.5, 0.0, 0.4]],
+  [5, [3.8, 2.0, 4.6, 0.1, 0.5, -0.2]],          // la tour sort cran par cran
+  [10.5, [3.3, 1.3, 0.9, 0.5, 0.8, -0.4]],       // la croix de Malte et la tour, depuis l'est
+  [15.5, [-1.6, 1.5, 3.1, -3.3, 0.4, -0.2]],     // la cathédrale rabat ses toits
+  [20.5, [-4.3, 1.15, 2.0, -6.2, 0.75, 0.0]],    // le baptistère referme sa coupole
+  [26, [3.0, 1.2, 0.5, 0.0, 1.0, 0.0]],          // travelling vers l'est : la tour s'incline, de profil
+  [31, [2.2, 0.95, 1.6, 0.0, 1.35, 0.0]],        // les cloches, en contre-plongée
+  [37, [5.0, 2.8, 4.4, -1.8, 0.3, -0.4]],
+  [42.5, [6.6, 5.2, 8.4, -1.5, 0.0, 0.4]],
+  [48, [7.4, 6.4, 9.6, -1.5, 0.0, 0.4]],
 ];
-const override = new URLSearchParams(location.search).get('cam');
+const override = new URLSearchParams(location.search).get('cam'), path = flight(CAM, D, { blur: 1.3 });
 cameraPath(t => {
   if (override) { const c = override.split(',').map(Number); return { pos: c.slice(0, 3), target: c.slice(3, 6) }; }
-  const c = loopSpline(CAM, t, D); return { pos: c.slice(0, 3), target: c.slice(3, 6) };
+  const c = path(t); return { pos: c.slice(0, 3), target: c.slice(3, 6) };
 });
 
 run({ duration: D });

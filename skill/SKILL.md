@@ -95,8 +95,29 @@ Dans le bloc `BOUCLE` en tête de `scene.js`, seconde par seconde, sur une duré
 4. **Gros plans** : la caméra passe au ras des mécanismes et des façades.
 5. **Rangement** : tout redescend, dans l'ordre inverse ou dans un autre ordre, et la dernière image rejoint la première.
 
-Chaque mouvement mécanique fait tourner le train d'engrenages : `train.set(θ)`, avec θ égal à une somme pondérée des
-progressions. Ainsi les roues tournent quand quelque chose bouge, et s'arrêtent quand tout est en place.
+**Un monument s'assemble, il ne sort pas tout fait.** Si une partie monte ou se déploie, montre le mécanisme qui la
+pousse, et fais-la arriver au moment où ce mécanisme travaille. Une pièce qui s'élève déjà finie, sans organe visible
+qui l'entraîne, fait « effet spécial » : c'est exactement ce qui trahit la maquette. Varie les organes d'un lieu à
+l'autre et dans un même lieu (au moins trois sortes par scène, en plus des roues dentées) :
+
+| geste | organe (`mecanique.js`, `architecture.js`, `carte.js`) |
+|---|---|
+| une tour sort étage par étage, chaque étage se déploie à l'arrêt | croix de Malte `genevaDrive` + `genevaSteps` (un cran par tour de manivelle) |
+| un bâtiment monte ou descend lentement | vis-mères `leadScrew` (elles tournent avec la levée) |
+| un toit se rabat, un pan bascule | `foldingRoof` (pans articulés à l'égout) poussés par des vérins `jackBetween` |
+| une coupole ou une flèche se referme | `umbrella` (fuseaux en tulipe, vis centrale, vérins) |
+| un mur d'enceinte se dresse, un village surgit | vagues d'instances `instanceWave` (`.fold`, `.rise`, `.grow`) en balayage |
+| un arc-boutant, un bras, un pont | pivots individuels animés, dans le sens qui ne traverse rien |
+| ce qui bat la mesure | balancier, régulateur à boules, cloches |
+
+**Un seul moteur.** Tout le train tourne d'un même mouvement, à vitesse constante : une manivelle (souvent celle de la
+croix de Malte) dont le nombre de tours suit un profil trapèze (`trap(t, a, b, r)` du modèle : démarrage et arrêt en
+r s, vitesse constante entre les deux). θ du train se déduit des tours de manivelle (`thetaFor(u)` du modèle). Les
+roues tournent quand quelque chose se construit, et s'arrêtent toutes ensemble quand tout est en place. Évite une somme
+de progressions à des vitesses différentes : le train accélère et freine sans cesse.
+
+**Vitesse des roues** : au plus 0,35 unité/s au primitif (vitesse tangentielle ω·r). Au-delà, ça « mouline » ; au-delà
+de 0,6, `audit` le compte comme une erreur. Une roue de rayon 0,3 fait donc au plus un tour en 5 s.
 
 ### 4. Créer le lieu
 
@@ -116,7 +137,14 @@ chaque étape :
    fermer sur une roue posée). Garde le même module `MOD` partout.
 4. **Monuments** : construis-les en groupes que l'animation déplace (montée, déploiement), en utilisant les briques de
    `architecture.js`.
-5. **Animation**, puis **lumière et caméra**.
+5. **Animation**, puis **lumière et caméra** :
+   - **Soleil** : direction fixe (seule la couleur varie avec le temps). Un soleil qui tourne fait onduler et sauter les
+     ombres fines. Le cadre d'ombre est ajusté une fois pour toutes sur la scène, aligné sur ses texels.
+   - **Caméra** : clés `orbitKey(cible, azimut°, élévation°, distance)` toutes les 4 à 6 s, interpolées par
+     `flight(CAM, D, { blur: 1.2 })`. Un mouvement d'ensemble dans un seul sens (une orbite complète, ou un lent
+     aller-retour), autour de 5 à 8 °/s (une orbite complète en 45 s fait 8 °/s), en se rapprochant pour les gros plans. Jamais deux clés qui imposent un
+     demi-tour à la caméra ou qui la font passer au-dessus de sa cible : elle « virevolte ». La cible bouge peu et
+     lentement d'une clé à l'autre.
 
 ### 5. Contrôler, puis se relire en images
 
@@ -136,6 +164,14 @@ node outils/capture.mjs zcheck <nom> --debug raw --n 8         # z-fighting (ima
 
   Chaque défaut est donné avec son nom, sa position et ses instants. Il faut **nommer** les enfants directs de
   `world` (`obj.name = 'tour'`) pour que le rapport se lise. Le code de sortie est 1 s'il reste une erreur.
+- **`audit`** finit par une ligne `mouvement` :
+  - la vitesse max des roues au primitif (avertissement au-delà de 0,35 u/s, erreur au-delà de 0,6) ;
+  - la vitesse du regard (avertissement au-delà de 9 °/s) ;
+  - l'orbite autour de la cible (avertissement au-delà de 8,5 °/s) ;
+  - les à-coups de caméra (avertissement au-delà de 25 °/s²).
+- **`eval`** évalue une expression dans la page, pour sonder un détail :
+  `node outils/capture.mjs eval <nom> --expr "window.cartes.poseAt(12), …"`.
+  `window.cartes` donne `world`, `scene`, `camera`, `poseAt` et `THREE`.
 - **`zcheck`** rend deux fois l'image brute avec un plan proche légèrement différent. Les pixels ne bougent pas, seul
   l'arrondi de la profondeur change : ce qui change est un conflit de profondeur. Au-delà de 0,02 % des pixels, il y a
   un défaut : regarde où sont les zones rouges.

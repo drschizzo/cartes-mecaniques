@@ -140,3 +140,23 @@ export function stoneCylinder(r, h, { unit = 0.5, seg = 96, open = true, thetaSt
   const g = new THREE.CylinderGeometry(rTop, r, h, seg, 1, open, thetaStart, thetaLength); g.translate(0, h / 2, 0);
   return uvScale(g, r * thetaLength / unit, h / unit);
 }
+
+/**
+ * Toit à deux pans articulés à l'égout (faîtage selon x, longueur L, largeur w, hauteur h) : chaque pan est une plaque
+ * biseautée qui pivote sur le haut de son mur. set(k) : 0 les deux pans debout (le comble ouvert, l'intérieur visible),
+ * 1 rabattus en toit. À poser sur l'arase des murs (y = hauteur des murs). Avec des vérins (jackBetween), c'est un
+ * assemblage lisible : les murs sont là, puis le toit se ferme.
+ */
+export function foldingRoof({ L, w, h, over = 0.006, thick = 0.004, mat, uvU = 2 } = {}) {
+  const g = new THREE.Group(); g.name = 'toit articulé';
+  const final = Math.atan2(h, w / 2), wp = Math.hypot(w / 2, h) + over, hinges = [];
+  for (const s of [-1, 1]) {
+    const hinge = new THREE.Group(); hinge.position.z = s * w / 2; g.add(hinge);
+    const geo = uvScale(bevelBox(L + 2 * over, thick, wp, { r: Math.min(0.002, thick * 0.4) }), L * uvU, 0.5);
+    const pan = new THREE.Mesh(geo, mat); pan.castShadow = pan.receiveShadow = true; pan.position.set(0, thick / 2, -s * (wp / 2 - over)); hinge.add(pan);
+    hinges.push([hinge, s]);
+  }
+  g.userData = { hinges, set: k => hinges.forEach(([hg, s]) => { hg.rotation.x = s * lerp(Math.PI / 2, final, k); }) };
+  g.userData.set(1);
+  return g;
+}

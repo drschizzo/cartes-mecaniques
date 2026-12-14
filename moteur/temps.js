@@ -74,3 +74,29 @@ export function voronoi(x, y, s = 0) {
 /** distance d'un point à un segment, puis à une polyligne */
 export const segDist = (x, z, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, k = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)); return Math.hypot(x - ax - k * dx, z - az - k * dz); };
 export const polyDist = (P, x, z) => { let d = 1e9; for (let i = 0; i < P.length - 1; i++) d = Math.min(d, segDist(x, z, P[i][0], P[i][1], P[i + 1][0], P[i + 1][1])); return d; };
+
+/**
+ * Trajectoire de caméra « de cinéma » : clés [[t, [x, y, z, cx, cy, cz]], ...] (dernière clé à t = D, égale à la
+ * première). Chaque clé est convertie en orbite autour de sa cible (cible, azimut, élévation, log de la distance) :
+ * on interpole ces grandeurs, si bien que la caméra tourne autour de ce qu'elle regarde sans jamais traverser sa cible
+ * ni se retourner. L'azimut est déroulé (le plus court chemin d'une clé à l'autre ; un tour complet sur la boucle est
+ * permis). Le tout est lissé dans le temps (noyau gaussien d'écart-type `blur` secondes) : virages arrondis,
+ * accélérations étalées, pas d'arrêt aux clés. Espacer les clés de 5 à 6 s ; `npm run audit` mesure le résultat.
+ */
+export function flight(keys, D, { blur = 1.1, samples = 13 } = {}) {
+  // clés en orbite : [cx, cy, cz, az, el, ln d]
+  const orb = keys.map(([t, c]) => { const dx = c[0] - c[3], dy = c[1] - c[4], dz = c[2] - c[5], d = Math.hypot(dx, dy, dz); return [t, [c[3], c[4], c[5], Math.atan2(dz, dx), Math.asin(dy / d), Math.log(d)]]; });
+  for (let i = 1; i < orb.length; i++) { const p = orb[i - 1][1][3]; let a = orb[i][1][3]; while (a - p > Math.PI) a -= 2 * Math.PI; while (a - p < -Math.PI) a += 2 * Math.PI; orb[i][1][3] = a; }
+  const drift = orb.at(-1)[1][3] - orb[0][1][3];                  // 0, ou ±2π si la caméra fait le tour
+  for (const [t, v] of orb) v[3] -= drift * t / D;
+  const W = []; let sw = 0;
+  for (let i = 0; i < samples; i++) { const u = (i / (samples - 1) - 0.5) * 6 * blur, w = Math.exp(-u * u / (2 * blur * blur)); W.push([u, w]); sw += w; }
+  return t => {
+    const acc = [0, 0, 0, 0, 0, 0];
+    for (const [u, w] of W) { const p = loopSpline(orb, t + u, D); p[3] += drift * (t + u) / D; for (let j = 0; j < 6; j++) acc[j] += p[j] * w / sw; }
+    const [cx, cy, cz, az, el, ld] = acc, d = Math.exp(ld);
+    return [cx + d * Math.cos(el) * Math.cos(az), cy + d * Math.sin(el), cz + d * Math.cos(el) * Math.sin(az), cx, cy, cz];
+  };
+}
+/** clé de caméra en orbite : cible [x, y, z], azimut et élévation en degrés (azimut 0 = +x/est, 90 = +z/sud), distance */
+export const orbitKey = (c, az, el, d) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; return [c[0] + d * Math.cos(e) * Math.cos(a), c[1] + d * Math.sin(e), c[2] + d * Math.cos(e) * Math.sin(a), ...c]; };

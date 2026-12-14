@@ -7,10 +7,10 @@ ce qui ferait leur spectacle. Pour chaque type ci-dessous, l'adaptation du langa
 
 | Type | Exemples | Plan et mécanisme | Le clou |
 |---|---|---|---|
-| **Tour isolée** | tour de Pise, Big Ben, tour Eiffel, phare d'Alexandrie (état antique documenté), minaret de Djam | puits rond, diaphragme, crémaillères, étages qui se télescopent | inclinaison, horloge qui sonne, lanterne qui s'allume |
+| **Tour isolée** | tour de Pise, Big Ben, tour Eiffel, phare d'Alexandrie (état antique documenté), minaret de Djam | puits rond, diaphragme, crémaillères, croix de Malte qui sort les étages un à un | inclinaison, horloge qui sonne, lanterne qui s'allume |
 | **Ensemble religieux** | place des Miracles, Angkor Vat, Borobudur, Kinkaku-ji, Sainte-Sophie | plusieurs puits, une longue chaîne qui les relie | toits qui se rabattent, coupole qui se pose, terrasses qui montent par niveaux |
-| **Cathédrale** | Notre-Dame de Paris, Chartres, Cologne, Sagrada Família | trappe rectangulaire, transept qui coulisse, flèches télescopiques | rosace éclairée de l'intérieur (`glowMat`), flèche qui pousse |
-| **Ville fortifiée** | Carcassonne, Dubrovnik, Avila | enceinte qui se lève par segments, tours rondes à diaphragme | ponts-levis, herses |
+| **Cathédrale** | Notre-Dame de Paris, Chartres, Cologne, Sagrada Família | trappe rectangulaire, vis-mères, toits rabattus par vérins, flèches en fuseaux (`umbrella`) | rosace éclairée de l'intérieur (`glowMat`), flèche qui pousse |
+| **Ville fortifiée** | Carcassonne, Dubrovnik, Avila | enceinte qui se relève en vague (`instanceWave.fold`), tours rondes à diaphragme | ponts-levis, herses |
 | **Île, rocher habité** | Mont-Saint-Michel, Saint-Michael's Mount, Rocher de Monaco, Hydra | le rocher entier sur un plateau (relief polaire, village sur une rue, remparts au pied), rideau vers la terre | marée qui monte sur la grève, bateaux échoués qui se redressent |
 | **Ville sur l'eau** | Venise, Amsterdam, Saint-Pétersbourg | îles sur plateaux, canaux qui se remplissent | lagune qui monte, ponts qui pivotent |
 | **Site antique** | Acropole, Colisée, Gizeh, Petra, Machu Picchu | gradins et terrasses par assises, colonnades qui se dressent | colonnes qui se lèvent une à une, soleil qui se lève dans un axe |
@@ -30,6 +30,9 @@ ce qui ferait leur spectacle. Pour chaque type ci-dessous, l'adaptation du langa
 
 ## Lieux déjà faits
 
-- `tour-de-pise` : Pise, la place des Miracles (tour, baptistère, cathédrale, Camposanto), dans la plaine de l'Arno.
+- `tour-de-pise` : Pise, la place des Miracles (tour, baptistère, cathédrale, Camposanto), dans la plaine de l'Arno ;
+  tour sortie étage par étage par une croix de Malte à 8 fentes, cathédrale sur vis-mères, toits rabattus par vérins,
+  flèche du baptistère en fuseaux.
 - `mont-saint-michel` : le Mont et Tombelaine dans la baie, la marée, le Couesnon et son barrage, Avranches,
-  Granville, Cancale ; abbaye à flèche télescopique et saint Michel doré.
+  Granville, Cancale ; abbaye à flèche télescopique et saint Michel doré ;
+  barillet et croix de Malte à 6 fentes, toits articulés, arcs-boutants qui basculent, remparts relevés en vague.

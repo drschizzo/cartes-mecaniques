@@ -2,6 +2,7 @@
 // laiton gravé. Tout mouvement mécanique dérive d'un angle moteur : les dents s'engrènent vraiment.
 import * as THREE from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+const uvScale = (geo, su, sv) => { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv); return geo; };
 const rbox = (w, h, d, r = 0.004) => new RoundedBoxGeometry(w, h, d, 2, Math.min(r, Math.min(w, h, d) * 0.45));
 import { clamp, lerp, smooth } from './temps.js';
 import { metalMaps, metalMat, steel, bluedSteel, oldBrass, brass, gilt, canvas, canvasTex } from './matieres.js';
@@ -319,4 +320,151 @@ export function balance({ r = 0.12, mat = gilt(), bridgeMat = steel({ kind: 'lin
   m(new THREE.SphereGeometry(0.006, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), RUBY()).position.y = 0.08;
   g.userData.set = phase => { wheel.rotation.y = Math.sin(phase * Math.PI * 2) * 2.4; };
   return g;
+}
+
+// ═══════════════ mouvements intermittents, vis, vérins : ce qui assemble un monument pièce à pièce ═══════════════
+
+/**
+ * Croix de Malte (mécanisme de Genève) : la manivelle tourne d'un mouvement continu (u tours), l'étoile à n fentes
+ * avance d'un cran (2π/n) à chaque tour puis reste verrouillée. genevaSteps(u, n) : nombre de crans franchis, continu
+ * (palier, montée douce, palier) : c'est l'horloge d'un assemblage « étage par étage ». Le cran se fait pendant
+ * (π − 2π/n)/2π du tour (n = 6 : un tiers du tour), centré sur la demi-tour.
+ */
+export function genevaAngle(u, n = 6) {
+  const k = Math.floor(u), al = 2 * Math.PI * (u - k - 0.5), lim = Math.PI / 2 - Math.PI / n, s = Math.sin(Math.PI / n);
+  let g;
+  if (al <= -lim) g = Math.PI / n; else if (al >= lim) g = -Math.PI / n;
+  else { g = Math.atan2(s * Math.sin(al), s * Math.cos(al) - 1) - Math.PI; g = Math.atan2(Math.sin(g), Math.cos(g)); }
+  return -k * 2 * Math.PI / n + g;                                // l'étoile tourne en sens inverse de la manivelle
+}
+export const genevaSteps = (u, n = 6) => (-genevaAngle(u, n) + Math.PI / n) / (2 * Math.PI / n);
+
+/**
+ * Croix de Malte complète, posée à plat sur y = 0 : manivelle (disque de verrouillage échancré, bras, doigt) à l'origine,
+ * étoile à n fentes à x = C. set(u) : u tours de manivelle. .userData : { C, n, driver, star }.
+ */
+export function genevaDrive({ n = 6, C = 0.3, thick = 0.02, mat = steel(), starMat = bluedSteel(), pinMat = gilt() } = {}) {
+  const g = new THREE.Group(); g.name = 'croix de Malte';
+  const Rc = C * Math.sin(Math.PI / n), Rs = C * Math.cos(Math.PI / n), w = Math.max(0.006, Rc * 0.09), rl = Rs * 0.62;
+  // étoile : fentes radiales, arcs concaves où vient s'appuyer le disque de verrouillage
+  const st = new THREE.Shape(), arcR = rl + 0.004, cut = (phi, cx, cy, R) => {
+    const ux = Math.cos(phi), uy = Math.sin(phi), b = ux * cx + uy * cy, c2 = cx * cx + cy * cy - R * R, disc = b * b - c2;
+    if (disc < 0) return Infinity; const r = b - Math.sqrt(disc); return r > 0 ? r : Infinity;   // seulement devant (sinon le disque déborde du côté opposé)
+  };
+  const rin = C - Rc - w * 0.2, first = []; let started = false;
+  const P = (x, y) => { if (!started) { st.moveTo(x, y); started = true; first.push(x, y); } else st.lineTo(x, y); };
+  const sw = Math.asin(w / Rs);
+  for (let i = 0; i < n; i++) {
+    const th = Math.PI + i * 2 * Math.PI / n, ex = Math.cos(th), ey = Math.sin(th), nx = -ey, ny = ex, L = Math.sqrt(Rs * Rs - w * w);
+    P(ex * L - nx * w, ey * L - ny * w); P(ex * rin - nx * w, ey * rin - ny * w);
+    for (let k = 1; k < 8; k++) { const p = k / 8 * Math.PI; P(ex * rin - nx * w * Math.cos(p) - ex * w * Math.sin(p), ey * rin - ny * w * Math.cos(p) - ey * w * Math.sin(p)); }
+    P(ex * rin + nx * w, ey * rin + ny * w); P(ex * L + nx * w, ey * L + ny * w);
+    const a0 = th + sw, a1 = th + 2 * Math.PI / n - sw, mid = th + Math.PI / n, cx = C * Math.cos(mid), cy = C * Math.sin(mid);
+    for (let k = 0; k <= 24; k++) { const phi = a0 + (a1 - a0) * k / 24, r = Math.min(Rs, cut(phi, cx, cy, arcR)); P(r * Math.cos(phi), r * Math.sin(phi)); }
+  }
+  st.holes.push(circlePath(0.008, 24));
+  const star = new THREE.Group(); star.position.x = C; g.add(star);
+  const sm = new THREE.Mesh(plate(st, thick, { bevel: 0.0015, S: Rs, curve: 24 }), starMat); sm.castShadow = sm.receiveShadow = true; star.add(sm);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, thick + 0.012, 24), mat); hub.position.y = (thick + 0.012) / 2; hub.castShadow = true; star.add(hub);
+  // manivelle : disque de verrouillage échancré en face du doigt (l'étoile y passe pendant le cran), bras, doigt
+  const driver = new THREE.Group(); g.add(driver);
+  const ds = new THREE.Shape(), clr = Rs + 0.006;
+  for (let k = 0; k <= 96; k++) { const phi = k / 96 * Math.PI * 2, r = Math.min(rl, cut(phi, C, 0, clr)); k ? ds.lineTo(r * Math.cos(phi), r * Math.sin(phi)) : ds.moveTo(r * Math.cos(phi), r * Math.sin(phi)); }
+  const dm = new THREE.Mesh(plate(ds, thick, { bevel: 0.0015, S: rl, curve: 24 }), mat); dm.castShadow = dm.receiveShadow = true; dm.position.y = 0; driver.add(dm);
+  const arm = new THREE.Mesh(rbox(Rc + 0.02, thick * 0.6, w * 2.6, 0.003), mat); arm.position.set((Rc + 0.02) / 2 - 0.01, thick + thick * 0.3, 0); arm.castShadow = true; driver.add(arm);
+  const pin = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.85, w * 0.85, thick * 1.6, 20), pinMat); pin.position.set(Rc, thick * 0.6, 0); pin.castShadow = true; driver.add(pin);
+  const cap = screwHead(0.009, steel()); cap.position.y = thick * 1.6; driver.add(cap);
+  // les pièces tournent dans le plan : en local, l'étoile démarre fente 0 vers la manivelle (angle π)
+  g.userData = { C, n, driver, star, Rc, Rs };
+  g.userData.set = u => { driver.rotation.y = 2 * Math.PI * (u - 0.5); star.rotation.y = genevaAngle(u, n); };
+  g.userData.set(0);
+  return g;
+}
+
+/**
+ * Vis-mère (tige filetée) verticale de hauteur h, filet hélicoïdal de pas `pitch`, posée sur y = 0.
+ * set(lift) : la tige tourne de 2π·lift/pitch (l'écrou qui la chevauche monte de lift).
+ */
+export function leadScrew({ r = 0.012, h = 0.5, pitch = 0.012, mat = steel({ kind: 'linear' }), seg = 20 } = {}) {
+  const g = new THREE.Group(); g.name = 'vis-mère';
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.78, r * 0.78, h, 24), mat); core.position.y = h / 2; core.castShadow = core.receiveShadow = true; g.add(core);
+  const turns = h / pitch, pts = [];
+  for (let i = 0; i <= turns * seg; i++) { const a = i / seg * Math.PI * 2; pts.push(new THREE.Vector3(r * 0.86 * Math.cos(a), i / seg * pitch, -r * 0.86 * Math.sin(a))); }
+  const thread = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), Math.ceil(turns * seg), r * 0.2, 6), mat); thread.castShadow = true; g.add(thread);
+  g.userData = { pitch, h }; g.userData.set = lift => { g.rotation.y = 2 * Math.PI * lift / pitch; };
+  return g;
+}
+
+/**
+ * Vérin télescopique (corps et tige) entre deux points du repère de son parent : set(a, b), a et b des Vector3.
+ * len : longueur du corps, rodLen : de la tige ; le vérin couvre les écartements de len (un peu plus) à len + rodLen.
+ */
+const _up = new THREE.Vector3(0, 1, 0), _dv = new THREE.Vector3();
+export function jack({ len = 0.1, rodLen = len, r = 0.0045, mat = steel({ kind: 'linear' }), rodMat = steel(), eyeMat = bluedSteel() } = {}) {
+  const g = new THREE.Group(); g.name = 'vérin';
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 16), mat); body.position.y = len / 2; body.castShadow = true; g.add(body);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.25, r * 1.25, r * 1.2, 16), eyeMat); collar.position.y = len - r * 0.6; g.add(collar);
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.55, rodLen, 12), rodMat); rod.castShadow = true; g.add(rod);
+  const eye = new THREE.SphereGeometry(r * 1.15, 12, 8), e0 = new THREE.Mesh(eye, eyeMat), e1 = new THREE.Mesh(eye, eyeMat); g.add(e0, e1);
+  g.userData.set = (a, b) => {
+    _dv.subVectors(b, a); const d = _dv.length();
+    g.position.copy(a); g.quaternion.setFromUnitVectors(_up, _dv.normalize());
+    rod.position.y = d - rodLen / 2; e1.position.y = d;
+  };
+  return g;
+}
+
+/**
+ * Coupole « en parapluie » : n fuseaux d'un tronc de cône (rayon r0 en bas, r1 en haut, hauteur h), chacun articulé
+ * sur le bord de sa base. Ouverts (k = 0), ils se tiennent droits en couronne (une tulipe : `from` = −φ par défaut, ou
+ * un angle de bascule vers l'extérieur, en radians, négatif) ; un manchon monte sur une vis-mère centrale et, par n
+ * vérins, les rabat jusqu'à fermer la coupole (k = 1). Le groupe se pose sur y = 0. matFor(a) : matière du fuseau
+ * d'angle a (rad, 0 = +x/est) ; uv : échelle des UV d'un fuseau. .userData.set(k) ; .userData.top : hauteur du sommet de la vis.
+ */
+export function umbrella({ r0, r1, h, n = 16, matFor, from, uv = [1, 1], screwMat = steel({ kind: 'linear' }) } = {}) {
+  const g = new THREE.Group(); g.name = 'coupole en parapluie';
+  const phi = Math.atan2(r0 - r1, h), slant = Math.hypot(r0 - r1, h), gores = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i + 0.5) / n * Math.PI * 2, piv = new THREE.Group(); piv.rotation.y = a; piv.position.set(r0 * Math.cos(a), 0, -r0 * Math.sin(a)); g.add(piv);
+    const fold = new THREE.Group(); piv.add(fold); fold.name = 'fuseau';
+    const geo = new THREE.CylinderGeometry(r1, r0, h, 12, 4, true, Math.PI / 2 - Math.PI / n + 0.002, 2 * Math.PI / n - 0.004);
+    geo.translate(-r0, h / 2, 0); uvScale(geo, uv[0], uv[1]);
+    const m = new THREE.Mesh(geo, matFor(a)); m.castShadow = m.receiveShadow = true; fold.add(m);
+    // charnière : un petit cylindre d'acier le long du bord de base
+    const hg = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 2 * r0 * Math.sin(Math.PI / n) * 0.8, 8), screwMat); hg.rotation.x = Math.PI / 2; g.add(hg); hg.position.copy(piv.position); hg.rotation.z = 0; hg.rotation.order = 'YXZ'; hg.rotation.y = a;
+    const anchor = new THREE.Object3D(); anchor.position.set(-0.45 * slant * Math.sin(phi) - 0.004, 0.45 * h, 0); fold.add(anchor);
+    gores.push({ fold, anchor });
+  }
+  // vis centrale, manchon et vérins (cachés dans la coupole fermée)
+  const scr = leadScrew({ r: Math.max(0.006, r1 * 0.12), h: h * 0.92, pitch: 0.01, mat: screwMat }); g.add(scr);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(r1 * 0.3, r1 * 0.3, 0.018, 24), bluedSteel()); collar.castShadow = true; g.add(collar);
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), jacks = [];
+  // longueurs du vérin : corps un peu plus court que l'écart fermé, tige assez longue pour l'écart ouvert
+  const span = k => { g.userData.set(k); return A.distanceTo(B); };
+  g.userData.set = k => {
+    k = clamp(k); const tilt = (from ?? -phi) * (1 - k);
+    gores.forEach(({ fold }) => { fold.rotation.z = tilt; });
+    const yc = lerp(h * 0.12, h * 0.5, k); collar.position.y = yc; scr.userData.set(yc);
+    g.updateWorldMatrix(true, true);          // parents compris : worldToLocal les met à jour, l'ancre doit suivre le même repère
+    gores.forEach(({ anchor }, i) => { A.set(0, yc, 0); B.setFromMatrixPosition(anchor.matrixWorld); g.worldToLocal(B);
+      const a = (i + 0.5) / n * Math.PI * 2; A.x += r1 * 0.3 * Math.cos(a); A.z -= r1 * 0.3 * Math.sin(a); jacks[i]?.userData.set(A, B); });
+  };
+  let dMin = Infinity, dMax = 0; for (let i = 0; i <= 8; i++) { const d = span(i / 8); dMin = Math.min(dMin, d); dMax = Math.max(dMax, d); }
+  const L = dMin * 0.88, RL = Math.max(dMax - L * 0.85, L * 0.4);
+  gores.forEach(() => { const j = jack({ len: L, rodLen: RL, r: Math.max(0.0025, r0 * 0.008) }); g.add(j); jacks.push(j); });
+  g.userData.top = h * 0.92; g.userData.set(1);
+  return g;
+}
+
+/**
+ * Vérin posé entre un point fixe A (repère de `parent`) et une pièce mobile (un Object3D `anchor` qui la suit).
+ * pose(k) met le mécanisme dans l'état k (0..1) : on mesure l'écart sur toute la course pour dimensionner corps et tige.
+ * Renvoie { jack, update() } : appeler update() après avoir posé la pièce, à chaque image.
+ */
+export function jackBetween(parent, A, anchor, pose, { r = 0.004, samples = 9, ...o } = {}) {
+  const B = new THREE.Vector3(), at = () => { parent.updateWorldMatrix(true, true); B.setFromMatrixPosition(anchor.matrixWorld); parent.worldToLocal(B); return B; };
+  let dMin = Infinity, dMax = 0;
+  for (let i = 0; i < samples; i++) { pose(i / (samples - 1)); const d = at().distanceTo(A); dMin = Math.min(dMin, d); dMax = Math.max(dMax, d); }
+  const len = dMin * 0.88, j = jack({ len, rodLen: Math.max(dMax - len * 0.85, len * 0.4), r, ...o }); parent.add(j);
+  return { jack: j, update: () => j.userData.set(A, at()) };
 }

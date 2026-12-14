@@ -28,7 +28,11 @@ let D = 30, _cam = null, _sun = null, _look = null; const _updates = [];
 export const onUpdate = fn => _updates.push(fn);
 /** caméra : fn(t) → { pos: [x,y,z], target: [x,y,z], fov?, focus? (distance de mise au point, défaut : distance à target), aperture? } */
 export const cameraPath = fn => { _cam = fn; };
-/** soleil : fn(t) → { pos, target?, color?, power? } */
+/**
+ * soleil : fn(t) → { pos, target?, color?, power? }. Seule la direction pos − target compte (le cadrage de l'ombre est
+ * automatique). Garder cette direction FIXE et ne faire varier que color/power : un soleil qui tourne fait sauter et
+ * onduler les ombres fines (maisons, colonnes, dents) à chaque image.
+ */
 export const sunPath = fn => { _sun = fn; };
 /** ambiance qui varie dans la boucle : fn(t) → sous-ensemble de LOOK */
 export const look = fn => { _look = fn; };
@@ -57,8 +61,10 @@ export async function setup({ duration = 30, background = '#0b0907' } = {}) {
   scene.environment = pm.fromScene(env, 0.02).texture; scene.environmentIntensity = LOOK.env;
 
   sun = new THREE.DirectionalLight(LOOK.sunColor, LOOK.sunPower);
-  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.00015; sun.shadow.normalBias = 0.012; sun.shadow.radius = 3;
-  const sc = sun.shadow.camera; sc.left = -7.5; sc.right = 7.5; sc.top = 7.5; sc.bottom = -7.5; sc.near = 1; sc.far = 45;
+  // carte d'ombre : 8192² en haute qualité (texel ≈ 3,5 mm sur une carte de 24 unités), cadrée sur toute la scène par fitShadow()
+  const SM = +(params.get('shadow') || (QUALITY === 'haute' ? 8192 : 4096));
+  sun.castShadow = true; sun.shadow.mapSize.set(SM, SM); sun.shadow.bias = -0.0001; sun.shadow.normalBias = 0.006; sun.shadow.radius = 2;
+  sun.shadow.autoUpdate = true;
   scene.add(sun, sun.target);
   scene.add(new THREE.HemisphereLight('#bcd0ff', '#3a2a1a', LOOK.fill));
 
@@ -150,6 +156,28 @@ function lensBlur(input, depthTex, focus, aperture, scale, debugCoc = false) {
 }
 
 const _v = new THREE.Vector3();
+/**
+ * Cadre la caméra d'ombre du soleil sur la sphère englobante de la scène (calculée une fois) : taille constante, centre
+ * calé sur la grille des texels. Avec une direction de soleil fixe, les ombres immobiles ne bougent plus d'un pixel ;
+ * un soleil qui tourne fait onduler les ombres fines (les texels pivotent) : garder sa direction fixe (voir sunPath).
+ */
+let _bs = null; const _q = new THREE.Quaternion(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
+function fitShadow() {
+  if (!_bs) {
+    const box = new THREE.Box3(); world.updateMatrixWorld(true);
+    world.traverse(o => { if (o.isMesh && o.castShadow !== false && o.visible) { o.geometry.boundingBox || o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone(); if (o.isInstancedMesh) { o.computeBoundingBox?.(); if (o.boundingBox) b.copy(o.boundingBox); } b.applyMatrix4(o.matrixWorld); box.union(b); } });
+    box.min.y = Math.max(box.min.y, -0.5);                     // les puits profonds ne portent pas d'ombre visible
+    _bs = box.getBoundingSphere(new THREE.Sphere());
+  }
+  _d.subVectors(sun.position, sun.target.position).normalize();
+  const R = _bs.radius, sc = sun.shadow.camera, texel = 2 * R / sun.shadow.mapSize.x;
+  // repère de la lumière : on cale le centre de la sphère, exprimé dans ce repère, sur un multiple du texel
+  const m = new THREE.Matrix4().lookAt(_d, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0)); _q.setFromRotationMatrix(m);
+  _c.copy(_bs.center).applyQuaternion(_q.clone().invert()); _c.x = Math.round(_c.x / texel) * texel; _c.y = Math.round(_c.y / texel) * texel; _c.applyQuaternion(_q);
+  sun.target.position.copy(_c); sun.position.copy(_c).addScaledVector(_d, R + 2);
+  sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 0.5; sc.far = 2 * R + 4; sc.updateProjectionMatrix();
+  sun.target.updateMatrixWorld();
+}
 /** pose la scène à l'instant t (pur), sans rendre */
 export function poseAt(t) {
   t = mod(t, D);
@@ -159,8 +187,9 @@ export function poseAt(t) {
   U.gi.value = L.gi; U.ao.value = L.ao; U.ssr.value = L.ssr; U.mb.value = L.motionBlur; U.grain.value = L.grain; U.vig.value = L.vignette; U.t.value = t;
   U.bloom.strength.value = L.bloom;
   if (_sun) { const s = _sun(t); sun.position.set(...s.pos); sun.target.position.set(...(s.target || [0, 0, 0])); sun.color.set(s.color || L.sunColor); sun.intensity = s.power ?? L.sunPower; }
+  fitShadow();
   if (_cam) {
-    const c = _cam(t); camera.position.set(...c.pos); camera.lookAt(_v.set(...c.target));
+    const c = _cam(t); camera.position.set(...c.pos); camera.lookAt(_v.set(...c.target)); camera.userData.target = c.target;
     const fov = c.fov || L.fov; if (fov !== camera.fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     U.near.value = camera.near; U.far.value = camera.far; U.focus.value = c.focus ?? camera.position.distanceTo(_v); U.focal.value = c.aperture ?? L.aperture; U.bokeh.value = c.bokeh ?? L.bokeh; U.sharp.value = L.sharpen;
   }
@@ -183,7 +212,9 @@ export function run({ duration } = {}) {
   window.D = D;
   // contrôles (outils/capture.mjs audit | zcheck)
   window.audit = async (times, o) => { const { audit, summarize } = await import('./controle.js'); return summarize(times.flatMap(t => audit(t, o))); };
+  window.motion = async o => { const { motion } = await import('./controle.js'); return motion(D, o); };
   window.setNear = n => { camera.near = n; camera.updateProjectionMatrix(); };
+  window.cartes = { world, scene, camera, poseAt, THREE };
   window.renderAt = async (t, n = 1) => {
     // n > 1 (image fixe) : n rendus du même instant ; la gigue du TRAA fait converger l'anticrénelage et le bruit du SSGI
     for (let i = 0; i < n; i++) renderAt(t);

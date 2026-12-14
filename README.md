@@ -42,11 +42,12 @@ Dans le lecteur : `?q=moyenne` allège la post-production, et `?webgl` force Web
 ```bash
 npm run audit  -- tour-de-pise --n 16      # interpénétrations, objets flottants, carte percée, engrenages
 npm run zcheck -- tour-de-pise --n 6       # z-fighting : deux rendus à near différent, comparés pixel à pixel
+node outils/capture.mjs eval tour-de-pise --expr "…"   # sonde une expression dans la page (window.cartes)
 ```
 
 L'audit (`moteur/controle.js`) parcourt la scène à plusieurs instants et nomme les fautes, par exemple « Camposanto ↔
-roue N18 ». Le zcheck écrit des images où les conflits de profondeur sont en rouge. Les deux renvoient un code d'erreur
-en cas de défaut.
+roue N18 », puis mesure le mouvement : vitesse des roues au primitif, vitesse et à-coups de la caméra. Le zcheck
+écrit des images où les conflits de profondeur sont en rouge. Les deux renvoient un code d'erreur en cas de défaut.
 
 ## Arborescence
 

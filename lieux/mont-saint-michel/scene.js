@@ -22,27 +22,30 @@
 //  · Libertés : le Mont est grossi et touche la côte au sud (la grève intermédiaire est comprimée sous la mécanique),
 //    les distances de la baie sont réduites (1 unité ≈ 1,8 km), le relief est stylisé. Le mécanisme est imaginaire.
 //
-// BOUCLE (40 s)
+// BOUCLE (46 s) — la caméra fait un seul tour du Mont, à vitesse constante
 //   0.0  survol de la baie à marée basse, la carte fermée
-//   2.2  le diaphragme du Mont s'ouvre ; 3.5–9.5 le rocher monte de son puits, l'abbaye au sommet, le village sur le
-//        flanc ; les remparts se dressent en affleurant
-//   5.0  le diaphragme de Tombelaine s'ouvre ; 6–10 le rocher monte
-//   9.6  la tour de croisée sort de l'église ; 10.8–12.8 la flèche se déploie, télescopique ; 12.6 saint Michel ouvre
-//        ses ailes
-//  13.5–20.5 LA MARÉE MONTE : l'eau gagne la grève, les bisquines échouées se redressent et flottent, les vannes du
-//        barrage se lèvent, l'aiguille du cadran des marées tourne
-//  20.5–25.5 pleine mer, gros plans ; 25.5–31.5 la mer se retire
-//  31–39.4 tout se range : ailes, flèche, tour, Tombelaine, le Mont ; 40 la carte est refermée
+//   2.0  le rideau du Mont coulisse ; 3.2–9.0 le rocher monte de son puits (crémaillères), le grand train tourne
+//   4.6  le diaphragme de Tombelaine s'ouvre ; 5.6–9.6 le rocher monte
+//   7.6  les courtines, couchées sur la grève, se relèvent une à une de la tour Gabriel à la tour du Nord, les tours
+//        sortent ; 8.2 les maisons montent de la roche le long de la Grande Rue
+//  10.8–22.8 sur les polders, le barillet entraîne une croix de Malte : six crans, six étapes de l'abbaye — les toits
+//        se rabattent, les arcs-boutants basculent contre le chœur, la tour de croisée sort, deux tronçons de flèche,
+//        saint Michel ouvre ses ailes
+//  15–22 LA MARÉE MONTE : l'eau gagne la grève, les bisquines se redressent et flottent, les vannes se lèvent
+//  22–28 pleine mer ; 28–34 la mer se retire
+//  26.0–37.6 la croix repart en arrière : l'abbaye se range ; 37.4–40 village et remparts ; 38.6–45.6 Tombelaine,
+//        le Mont, le rideau
 import {
   THREE, setup, run, onUpdate, cameraPath, sunPath, look,
   lerp, smooth, ease, hold, spring, loopSpline, seed, rnd, R, fbm, ridged, vnoise, polyDist, cyc,
   brass, oldBrass, copper, steel, bluedSteel, gilt, iron, woodMat, feltMat, slateRoofMat, leadRoofMat, graniteMat, glowMat, pixelTex,
   gear, GearTrain, crownGear, circlePath, governor, balance, iris, shutter, well, racks, rackPinions, engravedBrass, engrave, plate, screwHead,
-  reliefMap, mapFrame, scatterTowns, scatterTrees, cityWall,
+  genevaDrive, genevaSteps, foldingRoof, flight, orbitKey, prog,
+  reliefMap, mapFrame, scatterTowns, scatterTrees, cityWall, instanceWave, clamp,
   lathe, mesh, bevelBox, bevelCylinder, gableRoofGeo, gableWallGeo, pinnacleGeo, columnGeo, instances, stoneBox, stoneCylinder,
 } from 'cartes';
 
-const D = 40;
+const D = 46;
 const { world } = await setup({ duration: D });
 seed(708);
 const MOD = 0.0265, DECK = 0.003;
@@ -81,7 +84,25 @@ const chain = train.route(gA, 3.05, 2.35, { sizes: [18, 14, 22, 16, 20, 14], mat
 const allGears = [crown, gA, gB, gC, gD, gE, ...chain];
 allGears.forEach((g, i) => { g.name = g.name || `roue ${i}`; world.add(g); });
 { const p = mesh(bevelCylinder(0.016, DECK + 0.045, { b: 0.002, seg: 32 }), steel(), world, { x: gE.position.x, z: gE.position.z }); p.name = 'pilier de la roue haute'; }
-const nearGear = (x, z, pad = 0.06) => allGears.some(g => Math.hypot(x - g.position.x, z - g.position.z) < g.userData.ra + pad);
+// le mouvement de l'abbaye, sur les polders : un barillet (ressort) entraîne le pignon d'une croix de Malte à six fentes ;
+// chaque cran de l'étoile commande une étape de l'abbaye (toits, arcs-boutants, tour, deux tronçons de flèche, ailes)
+const abbeyTrain = new GearTrain();
+const barrelArt = art((g, K) => {
+  engrave.ring(g, K, 0.38, 4); engrave.ring(g, K, 0.36, 1.5); engrave.ticks(g, K, 0.3, 60, 5, 5); engrave.ring(g, K, 0.16, 2);
+  engrave.circleText(g, K, 0.24, ' MOTVS · ABBATIAE · SEX · GRADIBVS · ', 0.045); engrave.rose(g, K, 0.14, 8);
+}, 0.42);
+const barrel = abbeyTrain.add(gear({ N: 40, m: MOD, mat: oldBrass(), axle: false }), { x: 0.75, y: DECK, z: 2.6 }); barrel.name = 'barillet';
+mesh(bevelCylinder(0.41, 0.055, { b: 0.004, seg: 96 }), brass(), barrel, { y: 0.044 });
+mesh(plate(new THREE.Shape().absarc(0, 0, 0.4, 0, Math.PI * 2, false), 0.004, { bevel: 0.0015, S: 0.42, curve: 96 }), barrelArt, barrel, { y: 0.099 });
+{ const s = screwHead(0.03, steel()); s.position.y = 0.106; barrel.add(s); }
+const genPin = abbeyTrain.addMeshed(gear({ N: 8, m: MOD, mat: steel(), axle: false }), barrel, -20 * deg, DECK); genPin.name = 'pignon de la croix';
+const geneva = genevaDrive({ n: 6, C: 0.3 }); geneva.position.set(genPin.position.x, DECK + 0.05, genPin.position.z); world.add(geneva);
+const GEN_STAR = [genPin.position.x + 0.3, genPin.position.z];
+{ const p = mesh(bevelCylinder(0.016, DECK + 0.05, { b: 0.002, seg: 32 }), steel(), world, { x: GEN_STAR[0], z: GEN_STAR[1] }); p.name = 'pilier de l\'étoile'; }
+world.add(barrel, genPin); allGears.push(barrel, genPin);
+abbeyTrain.set(0); const gp0 = genPin.rotation.y; abbeyTrain.set(1); const gpK = genPin.rotation.y - gp0;
+const barrelFor = u => (2 * Math.PI * (u - 0.5) - gp0) / gpK;          // angle du barillet pour u tours de manivelle
+const nearGear = (x, z, pad = 0.06) => allGears.some(g => Math.hypot(x - g.position.x, z - g.position.z) < g.userData.ra + pad) || Math.hypot(x - GEN_STAR[0], z - GEN_STAR[1]) < 0.27 + pad;
 
 // Tombelaine : sa couronne tourne avec son propre plateau (entraînée par en dessous)
 const tombArt = art((g, K) => {
@@ -246,6 +267,7 @@ const abbeyZone = (x, z, pad = 0) => Math.abs(x - AX) < 0.31 + pad && Math.abs(z
 }
 // ═══════════════════════════════ L'ABBAYE ═══════════════════════════════
 const abbey = new THREE.Group(); abbey.position.set(AX, PLAT, AZ); montLift.add(abbey); abbey.name = 'abbaye';
+const flyers = [];
 const NW = 0.075, AISLE = 0.03, HN = 0.1, NAVE0 = -0.235, CROSS0 = 0.02, CW = 0.075, CHOIR1 = 0.2;
 // massif des cryptes sous l'église, qui descend dans le rocher
 mesh(stoneBox(0.5, 0.2, 0.2, 0.3), wallMat2, abbey, { x: -0.02, y: -0.2 });
@@ -277,19 +299,21 @@ mesh(stoneCylinder(CHW / 2, HC, { unit: 0.3, seg: 48, open: false, thetaStart: 0
   }
   instances(stoneBox(0.014, 0.085, 0.014, 0.3), wallMat, piers, abbey);
   instances(pinnacleGeo(0.0085, 0.04), wallMat2, pins, abbey);
-  // arc-boutant : un bras incliné entre la culée et le mur (pivot en tête de culée)
-  const armGeo = bevelBox(0.042, 0.006, 0.006, { r: 0.002 }); armGeo.translate(0.021, 0, 0); armGeo.rotateZ(0.62);
-  instances(armGeo, wallMat2, arms.map(([x, y, z, a]) => [x, y, z, a, 1, 1, 1]), abbey);
+  // arc-boutant : un bras articulé en tête de culée ; debout pendant la montée, il bascule contre le mur du chœur
+  const armGeo = bevelBox(0.042, 0.006, 0.006, { r: 0.002 }); armGeo.translate(0.021, 0, 0);
+  for (const [x, y, z, a] of arms) { const piv = new THREE.Group(); piv.position.set(x, y, z); piv.rotation.order = 'YZX'; piv.rotation.y = a; abbey.add(piv); mesh(armGeo, wallMat2, piv); flyers.push(piv); }
 }
 // toitures d'ardoise et de plomb (deux tronçons de nef, deux bras de transept : la croisée reste libre pour la tour)
-mesh(gableRoofGeo(naveL - 0.004, NW, 0.05, 0.006), slate, abbey, { x: (NAVE0 + CROSS0) / 2 - 0.002, y: HN });
+// toits articulés à l'égout : debout tant que l'abbaye monte, rabattus au premier cran de la croix de Malte
+const roofsM = [], fold = (o, x, y, z, ry = 0) => { const r = foldingRoof({ ...o, mat: o.mat || slate }); r.position.set(x, y, z); r.rotation.y = ry; abbey.add(r); roofsM.push(r); return r; };
+fold({ L: naveL - 0.004, w: NW, h: 0.05 }, (NAVE0 + CROSS0) / 2 - 0.002, HN, 0);
 for (const s of [-1, 1]) { const lr = mesh(bevelBox(naveL - 0.012, 0.004, AISLE + 0.008, { r: 0.0015 }), lead, abbey, { x: (NAVE0 + CROSS0) / 2 + 0.005, y: 0.068, z: s * (NW / 2 + AISLE / 2) }); lr.rotation.x = s * 0.45; }
-for (const s of [-1, 1]) { const tr = mesh(gableRoofGeo(0.068, CW, 0.05, 0.006), slate, abbey, { x: CROSS0 + CW / 2, y: HN, z: s * (CW / 2 + 0.036) }); tr.rotation.y = Math.PI / 2; }
-mesh(gableRoofGeo(CHL - 0.002, CHW, 0.055, 0.006), slate, abbey, { x: CH0 + CHL / 2, y: HC });
+for (const s of [-1, 1]) fold({ L: 0.068, w: CW, h: 0.05 }, CROSS0 + CW / 2, HN, s * (CW / 2 + 0.036), Math.PI / 2);
+fold({ L: CHL - 0.002, w: CHW, h: 0.055 }, CH0 + CHL / 2, HC, 0);
 { const c = new THREE.ConeGeometry(CHW / 2 + 0.006, 0.055, 32, 1, false, 0, Math.PI); c.translate(0, 0.0275, 0); mesh(c, slate, abbey, { x: CHOIR1, y: HC }); }
 // pignons (façade occidentale et bras du transept)
 mesh(gableWallGeo(NW, 0.05, 0.008), wallMat, abbey, { x: NAVE0 + 0.002, y: HN });
-for (const s of [-1, 1]) { const gw = mesh(gableWallGeo(CW, 0.05, 0.008), wallMat, abbey, { x: CROSS0 + CW / 2, y: HN, z: s * (CW + 0.068) }); gw.rotation.y = Math.PI / 2; }
+for (const s of [-1, 1]) { const gw = mesh(gableWallGeo(CW, 0.05, 0.008), wallMat, abbey, { x: CROSS0 + CW / 2, y: HN, z: s * (CW / 2 + 0.066) }); gw.rotation.y = Math.PI / 2; }
 // façade ouest : portail sombre, terrasse du Saut-Gautier et son parapet
 mesh(bevelBox(0.004, 0.045, 0.024, { r: 0.0015 }), dark, abbey, { x: NAVE0 - 0.001, y: 0.024 });
 mesh(stoneBox(0.07, 0.03, 0.16, 0.3), wallMat2, abbey, { x: NAVE0 - 0.035, y: -0.03 });
@@ -315,7 +339,7 @@ const MERV = { x0: -0.08, x1: 0.2, z0: -(NW / 2 + AISLE + 0.006), d: 0.09 };
   instances(bevelBox(0.01, 0.03, 0.002, { r: 0.0008 }), dark, win, abbey);
   // réfectoire (moitié est) : un toit à deux pans ; cloître (moitié ouest) : préau de feutre, colonnettes, galeries
   const xm = (MERV.x0 + MERV.x1) / 2;
-  mesh(gableRoofGeo(MERV.x1 - xm - 0.004, MERV.d, 0.045, 0.004), slate, abbey, { x: (xm + MERV.x1) / 2, y: 0.07, z: zc });
+  fold({ L: MERV.x1 - xm - 0.004, w: MERV.d, h: 0.045, over: 0.004 }, (xm + MERV.x1) / 2, 0.07, zc);
   mesh(gableWallGeo(MERV.d, 0.045, 0.006), wallMat2, abbey, { x: MERV.x1 - 0.004, y: 0.07, z: zc });
   const cl = { x0: MERV.x0 + 0.008, x1: xm - 0.004, z0: MERV.z0 - 0.008, z1: MERV.z0 - MERV.d + 0.008 };
   mesh(bevelBox(cl.x1 - cl.x0 - 0.03, 0.003, (cl.z0 - cl.z1) - 0.03, { r: 0.001 }), feltMat('#56693a', 0.4), abbey, { x: (cl.x0 + cl.x1) / 2, y: 0.0715, z: (cl.z0 + cl.z1) / 2 });
@@ -336,7 +360,7 @@ const MERV = { x0: -0.08, x1: 0.2, z0: -(NW / 2 + AISLE + 0.006), d: 0.09 };
   let lo = 9; for (let i = 0; i <= 8; i++) lo = Math.min(lo, rockHeight(AX + lerp(x0, x1, i / 8), AZ + z0 + d));
   const yb = lo - PLAT - 0.01, H = 0.075 - yb;
   mesh(stoneBox(L, H, d, 0.3), wallMat2, abbey, { x: (x0 + x1) / 2, y: yb, z: z0 + d / 2 });
-  mesh(gableRoofGeo(L - 0.004, d, 0.04, 0.004), slate, abbey, { x: (x0 + x1) / 2, y: 0.075, z: z0 + d / 2 });
+  fold({ L: L - 0.004, w: d, h: 0.04, over: 0.004 }, (x0 + x1) / 2, 0.075, z0 + d / 2);
   for (const x of [x0 + 0.002, x1 - 0.002]) mesh(gableWallGeo(d, 0.04, 0.006), wallMat2, abbey, { x, y: 0.075, z: z0 + d / 2 });
   const win = []; for (let i = 0; i < 9; i++) for (let k = 0; k < 3; k++) { const y = yb + H * (0.35 + k * 0.2); win.push([x0 + 0.015 + i * (L - 0.03) / 8, y, z0 + d + 0.0005, 0, 1, 1, 1]); }
   instances(bevelBox(0.009, 0.016, 0.002, { r: 0.0008 }), dark, win, abbey);
@@ -422,6 +446,24 @@ const village = scatterTowns(rockMap, street, {
   roof: slateRoofMat({ repeat: [1.2, 1] }), scale: 0.72, maxSlope: 0.32, seedN: 31, tall: 0.01,
 });
 montLift.add(village);
+// assemblage par vagues, de la tour Gabriel à la tour du Nord : chaque pan de courtine, couché sur la grève, se relève
+// sur sa charnière de pied ; ses merlons suivent ; les tours sortent une fois leurs voisines debout. Puis les maisons
+// montent de la roche, de la porte du Roy jusqu'au pied de l'abbaye, le long de la Grande Rue.
+const waves = [];
+{
+  const [W, TW, MM] = ['courtines', 'tours', 'merlons'].map(n => ramparts.children.find(o => o.name === n));
+  const angKey = p => clamp((150 - Math.atan2(p.z, p.x) * 180 / Math.PI) / 212, 0, 1);
+  const m = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), E = new THREE.Euler(), segs = [];
+  for (let i = 0; i < W.count; i++) {
+    W.getMatrixAt(i, m); m.decompose(P, Q, S); const a = E.setFromQuaternion(Q, 'YXZ').y, zx = Math.sin(a), zz = Math.cos(a), sg = Math.sign(zx * P.x + zz * P.z) || 1;
+    segs.push({ p: P.clone(), h: new THREE.Vector3(P.x + sg * zx * S.z / 2, P.y, P.z + sg * zz * S.z / 2), d: new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)), angle: sg * Math.PI / 2, key: angKey(P) });
+  }
+  const nearest = []; for (let i = 0; i < MM.count; i++) { MM.getMatrixAt(i, m); P.setFromMatrixPosition(m); let b = 0, bd = 9; segs.forEach((g, j) => { const d = Math.hypot(P.x - g.p.x, P.z - g.p.z); if (d < bd) { bd = d; b = j; } }); nearest.push(b); }
+  waves.push({ set: instanceWave(W, (p, i) => segs[i].key, instanceWave.fold(i => segs[i])), at: 'remparts' });
+  waves.push({ set: instanceWave(MM, (p, i) => segs[nearest[i]].key, instanceWave.fold(i => segs[nearest[i]])), at: 'remparts' });
+  waves.push({ set: instanceWave(TW, p => Math.min(1, angKey(p) + 0.06), instanceWave.grow()), at: 'remparts' });
+  village.traverse(o => { if (o.isInstancedMesh) waves.push({ set: instanceWave(o, p => clamp((100 - Math.atan2(p.z, p.x) * 180 / Math.PI) / 125 + (Math.hypot(p.x, p.z) > 0.6 ? 0.1 : 0), 0, 1), instanceWave.rise(0.045), { spread: 0.18 }), at: 'village' }); });
+}
 // le bois de l'abbaye, sur le flanc nord-ouest
 const woods = scatterTrees(rockMap, { tries: 9000, avoid: (x, z) => abbeyZone(x, z, 0.02) || Math.hypot(x, z) > 0.92 * RR || Math.hypot(x, z) < 0.22, density: (x, z, h, f) => f * 0.95, seedN: 12, scale: 0.5 });
 montLift.add(woods);
@@ -574,25 +616,33 @@ world.add(scatterTowns(map, [
 world.add(scatterTrees(map, { avoid: busy, density: (x, z, h, f) => 0.03 + f * 0.85 + (h > 0.06 ? 0.25 : 0), greens: ['#34502c', '#3e5a30', '#2c4426', '#4a6334', '#3a5530'], seedN: 19 }));
 
 // ═══════════════════════════════ ANIMATION ═══════════════════════════════
-const oM = t => hold(t, 2.2, 3.6, 38.0, 39.4), lM = t => hold(t, 3.5, 9.5, 33.8, 38.2);
-const oT = t => hold(t, 5.0, 6.2, 35.3, 36.5), lT = t => hold(t, 6.0, 10.0, 32.0, 35.5);
-const twT = t => hold(t, 9.6, 11.0, 33.0, 34.0), sp1 = t => hold(t, 10.8, 11.9, 32.3, 33.1), sp2 = t => hold(t, 11.7, 12.8, 31.6, 32.4);
-const wingT = t => spring(t, 12.6, 13.6, 2) - ease(t, 30.8, 31.6);
-const tide = t => hold(t, 13.5, 20.5, 25.5, 31.5);
-const drive = t => (0.35 * oM(t) + 1.4 * lM(t) + 0.2 * oT(t) + 0.5 * lT(t) + 0.25 * twT(t) + 0.15 * (sp1(t) + sp2(t)) + 0.9 * tide(t)) * Math.PI * 2;
+/** 0 → 1 sur [a, b] à vitesse constante, accélération et freinage sur r secondes (trapèze de vitesse) */
+const trap = (t, a, b, r = 0.6) => { const T = b - a, x = Math.min(Math.max(t - a, 0), T), v = 1 / (T - r); if (x < r) return v * x * x / (2 * r); if (x > T - r) { const y = T - x; return 1 - v * y * y / (2 * r); } return v * (x - r / 2); };
+const oM = t => hold(t, 2.0, 3.4, 44.2, 45.6), lM = t => hold(t, 3.2, 9.0, 40.0, 44.4);
+const oT = t => hold(t, 4.6, 5.8, 42.4, 43.6), lT = t => hold(t, 5.6, 9.6, 38.6, 42.4);
+const rampW = t => hold(t, 7.6, 10.8, 37.8, 40.2), villW = t => hold(t, 8.2, 11.6, 37.4, 39.8);
+// la manivelle de la croix : six tours à vitesse constante (un cran par tour), puis six tours en arrière
+const crank = t => 6 * (trap(t, 10.8, 22.8) - trap(t, 26.0, 37.6));
+const tide = t => hold(t, 15.0, 22.0, 28.0, 34.0);
+// le grand train ne tourne que lorsque le Mont, Tombelaine ou la marée bougent, lentement (≤ 0,3 unité/s au primitif)
 // la tour et les tronçons de flèche, rangés : la tour dans le massif, les tronçons emboîtés dans le premier
 const SP_DOWN = [0, 0, -0.03 - SP[1][2]];
+const drive = t => (0.02 * oM(t) + 0.06 * lM(t) + 0.015 * oT(t) + 0.03 * lT(t) + 0.05 * tide(t)) * Math.PI * 2;
 onUpdate(t => {
-  const o = oM(t), L = lM(t), ot = oT(t), Lt = lT(t), tw = twT(t), s1 = sp1(t), s2 = sp2(t), w = Math.min(1.08, Math.max(0, wingT(t))), td = tide(t);
-  train.set(drive(t));
+  const o = oM(t), L = lM(t), ot = oT(t), Lt = lT(t), td = tide(t), U = crank(t), st = genevaSteps(U, 6);
+  train.set(drive(t)); abbeyTrain.set(barrelFor(U)); geneva.userData.set(U);
   // le Mont
   montIris.userData.set(o);
   const ly = -SINK_M * (1 - L); montLift.position.y = ly; montPinions.set(ly);
-  ramparts.scale.y = Math.max(0.001, smooth((ly + 0.06) / 0.12));
-  towerG.position.y = lerp(T_DOWN, T_UP, tw);
-  spire[1].s.position.y = TH + lerp(0, SP[0][2], s1);
-  spire[2].s.position.y = TH + lerp(SP_DOWN[2] + SP[0][2] * s1, SP[0][2] + SP[1][2], s2);
-  setWings(w);
+  const rw = rampW(t), vw = villW(t); for (const w of waves) w.set(w.at === 'remparts' ? rw : vw);
+  // l'abbaye, un cran de la croix par étape : toits, arcs-boutants, tour de croisée, deux tronçons de flèche, ailes
+  const k = j => clamp(st - j);
+  roofsM.forEach(r => r.userData.set(k(0)));
+  flyers.forEach(p => { p.rotation.z = lerp(Math.PI / 2 - 0.04, 0.62, k(1)); });
+  towerG.position.y = lerp(T_DOWN, T_UP, k(2));
+  spire[1].s.position.y = TH + lerp(0, SP[0][2], k(3));
+  spire[2].s.position.y = TH + lerp(SP_DOWN[2] + SP[0][2] * k(3), SP[0][2] + SP[1][2], k(4));
+  setWings(Math.min(1.08, k(5) * (1 + 0.08 * Math.sin(Math.PI * k(5)))));
   // Tombelaine
   tombIris.userData.set(ot); tombLift.position.y = -SINK_T * (1 - Lt); tombCrown.rotation.y = 0.9 * Lt + 0.4 * ot;
   // la marée, les bateaux, le barrage, le cadran
@@ -612,37 +662,37 @@ onUpdate(t => {
   gates.forEach((g, i) => { g.position.y = -0.014 + 0.024 * smooth(td * 1.6 - i * 0.15); });
   hand.rotation.y = -lerp(-2.2, 2.2, td);
   sails.rotation.z = -2 * Math.PI * cyc(t, 5, D);
-  lamp.material.emissiveIntensity = 5 * ease(t, 14, 15.5) * (1 - ease(t, 29, 30.5));
-  bal.userData.set(cyc(t, 21, D));
+  lamp.material.emissiveIntensity = 5 * ease(t, 15.5, 17) * (1 - ease(t, 32, 33.5));
+  bal.userData.set(cyc(t, 23, D));
 });
-onUpdate(t => { const w = Math.abs(drive(t + 0.05) - drive(t - 0.05)) / 0.1; gov.userData.set(gB.rotation.y, smooth(w / 2.5)); });
+onUpdate(t => { const w = Math.abs(drive(t + 0.05) - drive(t - 0.05)) / 0.1; gov.userData.set(gB.rotation.y, smooth(w / 0.25)); });
 
 // ═══════════════════════════════ LUMIÈRE ET CAMÉRA ═══════════════════════════════
 const warm = new THREE.Color('#ffd6a2'), late = new THREE.Color('#ffb880');
+// soleil de direction fixe (des ombres stables) ; seule sa couleur glisse vers le soir et revient
 sunPath(t => {
-  const k = Math.sin(2 * Math.PI * t / D), az = -2.35 + 0.5 * k, el = 0.48 + 0.08 * Math.cos(2 * Math.PI * t / D), d = 16;
+  const k = Math.sin(2 * Math.PI * t / D), az = -2.35, el = 0.5, d = 16;
   return { pos: [d * Math.cos(el) * Math.cos(az), d * Math.sin(el), -d * Math.cos(el) * Math.sin(az)], target: [-0.8, 0.4, -0.5], color: warm.clone().lerp(late, (1 - k) / 2) };
 });
 look(t => ({ exposure: 1.0 + 0.05 * Math.sin(2 * Math.PI * t / D) }));
+// un seul tour complet autour du Mont, dans le sens trigonométrique vu du ciel, une clé toutes les 5 s :
+// orbitKey(cible, azimut °, élévation °, distance) ; flight() interpole en orbite et lisse
 const CAM = [
-  [0, [7.6, 6.4, 9.4, -0.8, 0.0, -0.9]],
-  [3.5, [3.3, 2.1, 4.1, 0.0, 0.05, 0.0]],
-  [7, [2.0, 0.75, 2.3, 0.0, 0.3, 0.0]],
-  [10.5, [-1.55, 1.05, 1.75, 0.0, 0.62, -0.05]],
-  [13.5, [1.25, 1.3, -1.55, 0.0, 0.72, -0.05]],
-  [17, [-3.5, 0.55, -0.2, -1.2, 0.05, -0.9]],
-  [20.5, [2.4, 0.6, 3.1, 1.2, 0.0, 1.7]],
-  [24, [1.9, 0.55, -1.7, 0.0, 0.42, 0.0]],
-  [27.5, [-2.3, 1.3, -3.6, -0.7, 0.35, -1.0]],
-  [31, [-3.4, 2.3, 2.3, -0.3, 0.45, 0.0]],
-  [34.5, [3.0, 2.2, 3.5, 0.0, 0.3, 0.0]],
-  [37.5, [6.5, 5.0, 7.9, -0.7, 0.05, -0.8]],
-  [40, [7.6, 6.4, 9.4, -0.8, 0.0, -0.9]],
+  [0, orbitKey([-0.8, 0.0, -0.9], 20, 26, 14.6)],
+  [5, orbitKey([0.0, 0.25, 0.2], 59, 27, 5.0)],      // le rideau coulisse, le Mont sort de son puits
+  [10, orbitKey([-0.05, 0.33, 0.0], 98, 24, 2.7)],   // les remparts se relèvent, le village monte
+  [15, orbitKey([0.0, 0.52, -0.02], 137, 22, 1.75)], // la croix de Malte rabat les toits, les arcs-boutants basculent
+  [20, orbitKey([0.0, 0.72, -0.03], 176, 13, 1.5)],  // la tour, la flèche, saint Michel
+  [25, orbitKey([-0.6, 0.25, -0.3], 215, 17, 3.0)],  // pleine mer, Tombelaine
+  [30, orbitKey([-1.1, 0.15, -1.0], 254, 16, 3.5)],  // Tombelaine et le Mont, la mer se retire
+  [35, orbitKey([0.0, 0.48, 0.0], 293, 24, 2.5)],    // l'abbaye se range
+  [40, orbitKey([-0.3, 0.1, -0.3], 332, 30, 6.5)],   // le Mont redescend
+  [46, orbitKey([-0.8, 0.0, -0.9], 380, 26, 14.6)],
 ];
-const override = new URLSearchParams(location.search).get('cam');
+const override = new URLSearchParams(location.search).get('cam'), path = flight(CAM, D, { blur: 1.3 });
 cameraPath(t => {
   if (override) { const c = override.split(',').map(Number); return { pos: c.slice(0, 3), target: c.slice(3, 6) }; }
-  const c = loopSpline(CAM, t, D); return { pos: c.slice(0, 3), target: c.slice(3, 6) };
+  const c = path(t); return { pos: c.slice(0, 3), target: c.slice(3, 6) };
 });
 
 run({ duration: D });

@@ -5,6 +5,7 @@
 //   node outils/capture.mjs video <lieu> --fps 30 --w 1920 --h 1080 [--from 0 --to D]
 //   node outils/capture.mjs audit <lieu> [--n 16 | --times …]   → contrôles géométriques (code de sortie 1 si erreur)
 //   node outils/capture.mjs zcheck <lieu> --debug raw [--n 8]    → détection du z-fighting (images zcheck-*.png)
+//   node outils/capture.mjs eval <lieu> --expr "…"               → sonde (window.cartes : world, scene, camera, poseAt, THREE)
 // Options : --settle n (rendus par image fixe, convergence du TRAA, défaut 8) · --q haute|moyenne|basse · --webgl (repli WebGL2)
 // Linux avec GPU : GPU=1 node outils/capture.mjs …
 // Images dans lieux/<lieu>/frames/.
@@ -43,7 +44,10 @@ else {
   loaded = true; console.log(`prêt en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   const D = await page.evaluate('window.D');
   const shot = async (t, file) => { const s = Date.now(); await page.evaluate((t, n) => window.renderAt(t, n), t, settle); const c = await page.$('canvas'); await c.screenshot({ path: file }); return (Date.now() - s) / 1000; };
-  if (mode === 'stills') {
+  if (mode === 'eval') {
+    // sonde : évalue une expression dans la page (window.cartes = { world, scene, camera, poseAt, THREE }) et affiche le résultat
+    console.log(JSON.stringify(await page.evaluate(arg('expr', 'null')), null, 1));
+  } else if (mode === 'stills') {
     for (const t of arg('times', '0').split(',').map(Number)) { const f = path.join(out, `t${String(t).padStart(5, '0')}${cam ? '-cam' : ''}${arg('debug') ? '-' + arg('debug') : ''}.png`); const dt = await shot(t, f); console.log(`${f} (${dt.toFixed(1)} s)`); }
   } else if (mode === 'sheet') {
     const n = +arg('n', 12), files = [];
@@ -55,6 +59,9 @@ else {
     // contrôles géométriques sur n instants de la boucle (ou --times)
     const n = +arg('n', 16), times = arg('times') ? arg('times').split(',').map(Number) : Array.from({ length: n }, (_, i) => +(i * D / n).toFixed(2));
     const s = Date.now(), res = await page.evaluate((times, o) => window.audit(times, o), times, { penetration: !process.argv.includes('--sans-penetration') });
+    const mo = await page.evaluate(() => window.motion());
+    res.push(...mo.issues);
+    console.log(`mouvement : engrenages ${mo.stats.engrenages} u/s au primitif · regard ${mo.stats.regard} °/s · orbite ${mo.stats.orbite} °/s · à-coups ${mo.stats.acoups} °/s²`);
     const errs = res.filter(r => r.gravite === 'erreur');
     for (const r of res) console.log(`${r.gravite === 'erreur' ? '✗' : '!'} [${r.type}] ${r.quoi}${r.ou ? ' @ ' + r.ou.join(', ') : ''}\n    ${r.detail}  (t = ${r.times.slice(0, 8).join(', ')}${r.times.length > 8 ? '…' : ''})`);
     fs.writeFileSync(path.join(out, 'audit.json'), JSON.stringify(res, null, 1));

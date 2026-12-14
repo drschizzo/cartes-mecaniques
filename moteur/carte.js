@@ -309,3 +309,29 @@ export function cityWall(map, pts, { h = 0.07, t = 0.025, towerEvery = 0.45, col
   W.name = 'courtines'; T.name = 'tours'; Mm.name = 'merlons'; Mm.userData.porte = true;
   g.userData.scatter = true; g.name = 'remparts'; return g;
 }
+
+/**
+ * Assemblage « par vague » des instances d'un InstancedMesh (remparts, maisons, arbres…) : key(position, i) donne à
+ * chaque instance son rang d'arrivée (0..1) ; set(w) (w de 0 à 1) pose l'instance i avec k = smooth(...) ∈ [0, 1] par
+ * place(M0, k, M, i) (M0 : matrice d'origine, M : à remplir). Formes de place prêtes : instanceWave.rise(depth),
+ * instanceWave.grow(). spread : largeur de la vague (part de la course pendant laquelle une instance bouge).
+ */
+export function instanceWave(im, key, place, { spread = 0.25 } = {}) {
+  const n = im.count, M0 = [], K = [], M = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { const m = new THREE.Matrix4(); im.getMatrixAt(i, m); M0.push(m); m.decompose(P, Q, S); K.push(key(P.clone(), i, S.clone())); }
+  return w => {
+    for (let i = 0; i < n; i++) { const k = smooth((w * (1 + spread) - K[i]) / spread); place(M0[i], k, M, i); im.setMatrixAt(i, M); }
+    im.instanceMatrix.needsUpdate = true;
+  };
+}
+/** l'instance sort de dessous (enfoncée de depth quand k = 0) */
+instanceWave.rise = depth => (M0, k, M) => { M.copy(M0); M.elements[13] -= depth * (1 - k); };
+/** l'instance grandit depuis sa base (échelle verticale k) */
+instanceWave.grow = () => { const P = new THREE.Vector3(), T = new THREE.Matrix4(), S = new THREE.Matrix4();
+  return (M0, k, M) => { P.setFromMatrixPosition(M0); T.makeTranslation(-P.x, -P.y, -P.z); S.makeScale(1, Math.max(0.001, k), 1); M.copy(M0).premultiply(T).premultiply(S); T.makeTranslation(P.x, P.y, P.z); M.premultiply(T); }; };
+/**
+ * l'instance pivote autour d'une charnière (point h, axe unitaire d, angle (1 − k)·angle) : un pan de mur couché qui
+ * se relève. hinge(i) → { h, d, angle }.
+ */
+instanceWave.fold = hinge => { const T = new THREE.Matrix4(), R = new THREE.Matrix4();
+  return (M0, k, M, i) => { const { h, d, angle } = hinge(i); T.makeTranslation(-h.x, -h.y, -h.z); R.makeRotationAxis(d, angle * (1 - k)); M.copy(M0).premultiply(T).premultiply(R); T.makeTranslation(h.x, h.y, h.z); M.premultiply(T); }; };

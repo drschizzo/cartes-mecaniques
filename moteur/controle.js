@@ -7,7 +7,7 @@
 //    autres (rangement), sauf les pièces marquées `userData.solide = true` (contrôlées contre toute leur unité) ;
 //  · `userData.libre = true` exempte une pièce du contrôle des flottants (oiseau, nuage, faisceau de lumière).
 import * as THREE from 'three/webgpu';
-import { world, poseAt } from './rendu.js';
+import { world, poseAt, camera } from './rendu.js';
 
 const TOL = 0.004;                                     // contact : 4 mm à l'échelle de la scène
 const _b = new THREE.Box3(), _m = new THREE.Matrix4(), _v = new THREE.Vector3();
@@ -158,4 +158,51 @@ export function summarize(all) {
   const map = new Map();
   for (const i of all) { const k = i.type + '|' + i.quoi + '|' + i.detail.replace(/[\d.]+/g, '#'); const e = map.get(k) || { ...i, times: [] }; e.times.push(i.t); map.set(k, e); }
   return [...map.values()].sort((a, b) => (a.gravite === 'erreur' ? 0 : 1) - (b.gravite === 'erreur' ? 0 : 1) || a.type.localeCompare(b.type));
+}
+
+/**
+ * Mouvement sur toute la boucle (pas dt) : vitesse des engrenages et de la caméra.
+ *  · engrenages : vitesse tangentielle au primitif ω·rp (la même pour toutes les roues d'un train qui engrènent) ;
+ *    conseillé ≤ 0,35 unité/s (≈ 4 dents par seconde au module 0,0265) ; au-delà de 0,6 les dents se brouillent ;
+ *  · caméra : rotation du regard (°/s), orbite autour de la cible (°/s), et leur variation (à-coups, °/s²).
+ *    Repères de cinéma : un panoramique lent tourne de 3 à 8 °/s ; au-delà de 15 °/s la caméra « virevolte ».
+ */
+export function motion(D, { dt = 0.05 } = {}) {
+  const issues = [], add = (type, gravite, quoi, detail, t) => issues.push({ t, type, gravite, quoi, ou: null, detail, times: [t] });
+  const gears = []; world.traverse(o => { if (o.userData.N && o.userData.rp) gears.push(o); });
+  const prev = new Map(), vmax = new Map(), dir = new THREE.Vector3(), q = new THREE.Vector3();
+  let last = null; const cam = { pan: [0, 0], orbit: [0, 0], acc: [0, 0] }; let lastPan = null;
+  for (let t = 0; t <= D + 1e-6; t += dt) {
+    poseAt(t); world.updateMatrixWorld(true); camera.updateMatrixWorld();
+    for (const g of gears) {
+      const a = g.rotation.y, p = prev.get(g); g.getWorldPosition(q);
+      // (les pignons au fond des puits ne se voient pas)
+      if (p !== undefined && q.y > -0.03 && visible(g)) { const v = Math.abs(a - p) / dt * g.userData.rp, m = vmax.get(g); if (!m || v > m[0]) vmax.set(g, [v, +t.toFixed(2)]); }
+      prev.set(g, a);
+    }
+    camera.getWorldDirection(dir); const tg = camera.userData.target, pos = camera.position.clone();
+    const o = tg ? q.set(pos.x - tg[0], pos.y - tg[1], pos.z - tg[2]).normalize().clone() : null;
+    if (last) {
+      const pan = dir.angleTo(last.dir) * 180 / Math.PI / dt, orb = o && last.o ? o.angleTo(last.o) * 180 / Math.PI / dt : 0;
+      if (pan > cam.pan[0]) cam.pan = [pan, +t.toFixed(2)]; if (orb > cam.orbit[0]) cam.orbit = [orb, +t.toFixed(2)];
+      if (lastPan !== null) { const a = Math.abs(pan - lastPan) / dt; if (a > cam.acc[0]) cam.acc = [a, +t.toFixed(2)]; } lastPan = pan;
+    }
+    last = { dir: dir.clone(), o };
+  }
+  let worst = 0;
+  // les roues d'un même train vont à la même vitesse au primitif : on ne liste que les plus rapides
+  const ranked = [...vmax].sort((a, b) => b[1][0] - a[1][0]), over = ranked.filter(([, [v]]) => v > 0.35).length;
+  if (over > 4) add('vitesse', 'avertissement', `${over} roues`, `${over} roues dépassent 0,35 u/s au primitif (les 4 plus rapides suivent)`, ranked[0][1][1]);
+  for (const [g, [v, t]] of ranked.slice(0, 4)) {
+    worst = Math.max(worst, v);
+    if (v > 0.6) add('vitesse', 'erreur', nameOf(g), `vitesse au primitif ${v.toFixed(2)} u/s (max 0,6) : ralentir le train (moins de tours dans drive, profil trapèze)`, t);
+    else if (v > 0.35) add('vitesse', 'avertissement', nameOf(g), `vitesse au primitif ${v.toFixed(2)} u/s (conseillé ≤ 0,35)`, t);
+  }
+  const f = x => x.toFixed(1);
+  if (cam.pan[0] > 15) add('caméra', 'erreur', 'regard', `rotation du regard ${f(cam.pan[0])} °/s (max 15) : espacer les clés, flight({ blur })`, cam.pan[1]);
+  else if (cam.pan[0] > 9) add('caméra', 'avertissement', 'regard', `rotation du regard ${f(cam.pan[0])} °/s (conseillé ≤ 9)`, cam.pan[1]);
+  if (cam.orbit[0] > 12) add('caméra', 'erreur', 'orbite', `orbite autour de la cible ${f(cam.orbit[0])} °/s (max 12) : la caméra virevolte`, cam.orbit[1]);
+  else if (cam.orbit[0] > 8.5) add('caméra', 'avertissement', 'orbite', `orbite autour de la cible ${f(cam.orbit[0])} °/s (conseillé ≤ 8,5)`, cam.orbit[1]);
+  if (cam.acc[0] > 25) add('caméra', 'avertissement', 'à-coups', `variation de la rotation ${f(cam.acc[0])} °/s² (conseillé ≤ 25)`, cam.acc[1]);
+  return { issues, stats: { engrenages: +worst.toFixed(3), regard: +cam.pan[0].toFixed(1), orbite: +cam.orbit[0].toFixed(1), acoups: +cam.acc[0].toFixed(1) } };
 }

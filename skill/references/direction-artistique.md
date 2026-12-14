@@ -30,7 +30,10 @@ apportent.
 
 ## La caméra
 
-- **Toujours en mouvement**, lent et continu (`loopSpline` : jamais d'arrêt), sans coupe : un seul plan-séquence.
+- **Toujours en mouvement**, lent et continu (`flight` : jamais d'arrêt), sans coupe : un seul plan-séquence.
+- **Mouvement de grue, pas de drone nerveux** : un déplacement d'ensemble dans un seul sens (une orbite lente, 5 à
+  8 °/s), la cible qui glisse doucement d'un sujet au suivant, des rapprochements progressifs. Pas de demi-tours, pas
+  de passage au-dessus de la cible, pas de changement de sens d'une clé à l'autre.
 - Elle alterne survols (y = 4 à 7, toute la carte) et **gros plans** au ras des mécanismes (y = 0,5 à 1,5), en passant
   près des façades pendant qu'elles se déploient.
 - Elle est **là où ça se passe** : la planche contact se lit comme un storyboard, et chaque monument est cadré pendant
