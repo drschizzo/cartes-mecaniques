@@ -93,7 +93,7 @@ const allGears = [crown, gA, gB, gC, gD, gE, gF, gG, gGen, ...chain1, ...chain2,
 allGears.forEach(g => world.add(g)); world.add(geneva);
 { const p = mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.05, 24), steel(), world); p.position.set(gE.position.x, 0.024, gE.position.z); }
 const GEN_STAR = [gGen.position.x + 0.32 * Math.cos(GEN_PSI), gGen.position.z - 0.32 * Math.sin(GEN_PSI)];
-const nearGear = (x, z, pad = 0.06) => allGears.some(g => Math.hypot(x - g.position.x, z - g.position.z) < g.userData.ra + pad) || Math.hypot(x - GEN_STAR[0], z - GEN_STAR[1]) < 0.42 + pad;
+const nearGear = (x, z, pad = 0.06) => allGears.some(g => Math.hypot(x - g.position.x, z - g.position.z) < g.userData.ra + pad) || Math.max(Math.abs(x - GEN_STAR[0]), Math.abs(z - GEN_STAR[1])) < 0.43 + pad;
 // le train n'a qu'un moteur : la manivelle de la croix. θ (angle de la couronne) pour u tours de manivelle
 train.set(0); const gen0 = gGen.rotation.y; train.set(1); const genK = gGen.rotation.y - gen0;
 const thetaFor = u => (2 * Math.PI * (u - 0.5) + GEN_PSI - gen0) / genK;
