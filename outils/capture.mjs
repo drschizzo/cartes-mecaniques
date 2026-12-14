@@ -3,6 +3,8 @@
 //   node outils/capture.mjs stills <lieu> --times 6,12 [--cam x,y,z,tx,ty,tz] [--w 1280 --h 720 --pr 1]
 //   node outils/capture.mjs sheet <lieu> --n 12                  → planche contact
 //   node outils/capture.mjs video <lieu> --fps 30 --w 1920 --h 1080 [--from 0 --to D]
+// Options : --settle n (rendus par image fixe, convergence du TRAA, défaut 8) · --q haute|moyenne|basse · --webgl (repli WebGL2)
+// Linux avec GPU : GPU=1 node outils/capture.mjs …
 // Images dans lieux/<lieu>/frames/.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -25,20 +27,20 @@ else {
   const out = path.join(root, 'lieux', lieu, 'frames'); fs.mkdirSync(out, { recursive: true });
   const { default: puppeteer } = await import('puppeteer-core');
   const chrome = process.env.CHROME || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome', '/usr/bin/google-chrome'].find(p => fs.existsSync(p));
-  const gpu = process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  const gpu = process.platform === 'darwin' ? ['--use-angle=metal', '--enable-unsafe-webgpu'] : process.env.GPU ? ['--enable-unsafe-webgpu', '--enable-features=Vulkan'] : ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, protocolTimeout: 0, args: ['--no-sandbox', '--ignore-gpu-blocklist', ...gpu] });
   const page = await browser.newPage();
   page.on('console', m => { if (['error', 'warn'].includes(m.type())) console.log('[page]', m.text()); });
   page.on('pageerror', e => console.log('[page error]', e.message));
   await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
-  const cam = arg('cam'); const t0 = Date.now();
-  await page.goto(`http://localhost:${port}/lieux/${lieu}/?capture=1&w=${W}&h=${H}&pr=${PR}${cam ? '&cam=' + cam : ''}`);
+  const cam = arg('cam'), settle = +arg('settle', 8), q = arg('q'); const t0 = Date.now();
+  await page.goto(`http://localhost:${port}/lieux/${lieu}/?capture=1&w=${W}&h=${H}&pr=${PR}${cam ? '&cam=' + cam : ''}${q ? '&q=' + q : ''}${arg('debug') ? '&debug=' + arg('debug') : ''}${process.argv.includes('--webgl') || (process.platform === 'linux' && !process.env.GPU && !process.argv.includes('--webgpu')) ? '&webgl' : ''}`);
   await page.waitForFunction('window.ready === true', { timeout: 0, polling: 200 });
   console.log(`prêt en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   const D = await page.evaluate('window.D');
-  const shot = async (t, file) => { const s = Date.now(); await page.evaluate(t => window.renderAt(t), t); await page.evaluate(t => window.renderAt(t), t); const c = await page.$('canvas'); await c.screenshot({ path: file }); return (Date.now() - s) / 1000; };
+  const shot = async (t, file) => { const s = Date.now(); await page.evaluate((t, n) => window.renderAt(t, n), t, settle); const c = await page.$('canvas'); await c.screenshot({ path: file }); return (Date.now() - s) / 1000; };
   if (mode === 'stills') {
-    for (const t of arg('times', '0').split(',').map(Number)) { const f = path.join(out, `t${String(t).padStart(5, '0')}${cam ? '-cam' : ''}.png`); const dt = await shot(t, f); console.log(`${f} (${dt.toFixed(1)} s)`); }
+    for (const t of arg('times', '0').split(',').map(Number)) { const f = path.join(out, `t${String(t).padStart(5, '0')}${cam ? '-cam' : ''}${arg('debug') ? '-' + arg('debug') : ''}.png`); const dt = await shot(t, f); console.log(`${f} (${dt.toFixed(1)} s)`); }
   } else if (mode === 'sheet') {
     const n = +arg('n', 12), files = [];
     for (let i = 0; i < n; i++) { const t = +(i * D / n).toFixed(2), f = path.join(out, `sheet-${i}.png`); await shot(t, f); files.push(f); process.stdout.write('.'); }
@@ -49,7 +51,7 @@ else {
     const fps = +arg('fps', 30), from = +arg('from', 0), to = +arg('to', D), file = path.join(out, arg('out', 'film.mp4'));
     const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '17', '-preset', 'slow', file], { stdio: ['pipe', 'inherit', 'inherit'] });
     const c = await page.$('canvas'); const N = Math.round((to - from) * fps);
-    for (let i = 0; i < N; i++) { await page.evaluate(t => window.renderAt(t), from + i / fps); ff.stdin.write(await c.screenshot({ type: 'png' })); if (i % fps === 0) process.stdout.write(`${(from + i / fps).toFixed(0)}s `); }
+    for (let i = 0; i < N; i++) { await page.evaluate((t, n) => window.renderAt(t, n), from + i / fps, i === 0 ? settle : 1); ff.stdin.write(await c.screenshot({ type: 'png' })); if (i % fps === 0) process.stdout.write(`${(from + i / fps).toFixed(0)}s `); }
     ff.stdin.end(); await new Promise(r => ff.on('close', r)); console.log(`\n${file}`);
   }
   await browser.close(); server.close();

@@ -1,0 +1,173 @@
+// Rendu : WebGPURenderer (repli WebGL2 automatique), environnement d'atelier, soleil et ombres, chaîne de post-production
+// TSL : SSGI (illumination globale + occlusion), SSR (réflexions), TRAA (anticrénelage temporel), profondeur de champ,
+// flou de mouvement, bloom, aberration chromatique, vignettage, grain.
+import * as THREE from 'three/webgpu';
+import {
+  pass, mrt, output, normalView, diffuseColor, velocity, metalness, roughness, vec2, vec3, vec4, float, uniform, uv, Fn,
+  packNormalToRGB, unpackRGBToNormal, sample, renderOutput, convertToTexture, int, Loop, perspectiveDepthToViewZ, cameraNear, cameraFar, screenSize, abs, clamp as tclamp, sin, cos, sqrt, hash, screenUV, mix, smoothstep, max, min, dot, length,
+} from 'three/tsl';
+import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
+import { ssr } from 'three/addons/tsl/display/SSRNode.js';
+import { traa } from 'three/addons/tsl/display/TRAANode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { motionBlur } from 'three/addons/tsl/display/MotionBlur.js';
+import { mod } from './temps.js';
+
+export const params = new URLSearchParams(location.search);
+export const CAPTURE = params.has('capture');
+/** réglages d'image : modifiables par la scène avant run() (et par look(t) pendant la boucle) */
+export const LOOK = {
+  exposure: 1.0, env: 0.5, sunColor: '#ffd9a8', sunPower: 3.4, fill: 0.15, fov: 30,
+  focalLength: 3.5, bokeh: 0.55, bloom: 0.12, bloomRadius: 0.5, bloomThreshold: 0.9, grain: 0.03, vignette: 0.32, ca: 0.0015,
+  gi: 1.0, ao: 1.0, ssr: 0.8, motionBlur: 0.5,
+};
+const QUALITY = params.get('q') || 'haute';      // haute | moyenne | basse
+
+export let renderer, scene, camera, world, sun, pipeline;
+let D = 30, _cam = null, _sun = null, _look = null; const _updates = [];
+export const onUpdate = fn => _updates.push(fn);
+/** caméra : fn(t) → { pos: [x,y,z], target: [x,y,z], fov?, focus? } */
+export const cameraPath = fn => { _cam = fn; };
+/** soleil : fn(t) → { pos, target?, color?, power? } */
+export const sunPath = fn => { _sun = fn; };
+/** ambiance qui varie dans la boucle : fn(t) → sous-ensemble de LOOK */
+export const look = fn => { _look = fn; };
+const U = {};
+
+export async function setup({ duration = 30, background = '#0b0907' } = {}) {
+  D = duration;
+  const W = +(params.get('w') || innerWidth), H = +(params.get('h') || innerHeight), PR = +(params.get('pr') || Math.min(1.5, devicePixelRatio));
+  renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL: params.has('webgl'), powerPreference: 'high-performance' });
+  renderer.setPixelRatio(PR); renderer.setSize(W, H);
+  renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = LOOK.exposure;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  document.body.appendChild(renderer.domElement);
+  await renderer.init();
+
+  scene = new THREE.Scene(); scene.background = new THREE.Color(background);
+  camera = new THREE.PerspectiveCamera(LOOK.fov, W / H, 0.03, 120);
+  world = new THREE.Group(); scene.add(world);
+
+  // environnement : un atelier sombre, une grande boîte à lumière au plafond, une fenêtre chaude, un contre-jour froid
+  const env = new THREE.Scene();
+  env.add(new THREE.Mesh(new THREE.SphereGeometry(30, 32, 16), new THREE.MeshBasicMaterial({ color: '#16100b', side: THREE.BackSide })));
+  const panel = (w, h, c, i, pos) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: THREE.DoubleSide })); m.position.set(...pos); m.lookAt(0, 1, 0); env.add(m); };
+  panel(14, 9, '#fff1dc', 2.0, [0, 16, 2]); panel(4, 14, '#ffcf96', 5, [-18, 6, -4]); panel(3, 10, '#a9c4ff', 1.5, [17, 5, 6]); panel(30, 1.5, '#5a4632', 1, [0, 1.5, -22]); panel(8, 3, '#ffe2b8', 1.2, [6, 3, 18]);
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = pm.fromScene(env, 0.02).texture; scene.environmentIntensity = LOOK.env;
+
+  sun = new THREE.DirectionalLight(LOOK.sunColor, LOOK.sunPower);
+  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.00015; sun.shadow.normalBias = 0.012; sun.shadow.radius = 3;
+  const sc = sun.shadow.camera; sc.left = -7.5; sc.right = 7.5; sc.top = 7.5; sc.bottom = -7.5; sc.near = 1; sc.far = 45;
+  scene.add(sun, sun.target);
+  scene.add(new THREE.HemisphereLight('#bcd0ff', '#3a2a1a', LOOK.fill));
+
+  // ── post-production ──
+  pipeline = new THREE.RenderPipeline(renderer);
+  pipeline.outputColorTransform = false;
+  const sp = pass(scene, camera);
+  sp.setMRT(mrt({ output, diffuseColor, normal: packNormalToRGB(normalView), metalrough: vec2(metalness, roughness), velocity }));
+  for (const n of ['diffuseColor', 'normal', 'metalrough']) sp.getTexture(n).type = THREE.UnsignedByteType;
+  const color = sp.getTextureNode('output'), diffuse = sp.getTextureNode('diffuseColor'), depth = sp.getTextureNode('depth'), vel = sp.getTextureNode('velocity');
+  const mr = sp.getTextureNode('metalrough'), normalTex = sp.getTextureNode('normal'), normal = sample(u => unpackRGBToNormal(normalTex.sample(u)));
+  Object.assign(U, { gi: uniform(LOOK.gi), ao: uniform(LOOK.ao), ssr: uniform(LOOK.ssr), mb: uniform(LOOK.motionBlur), grain: uniform(LOOK.grain), vig: uniform(LOOK.vignette), ca: uniform(LOOK.ca), t: uniform(0), focus: uniform(4), focal: uniform(LOOK.focalLength), bokeh: uniform(LOOK.bokeh), maxL: uniform(30) });
+
+  // écrêtage des valeurs aberrantes (NaN, éclats spéculaires) : sinon bloom et TRAA les étalent
+  const clampHDR = c => { const l = max(max(c.r, c.g), c.b); return c.rgb.mul(min(float(1), U.maxL.div(max(l, 1e-4)))).max(0); };
+  let lit = clampHDR(color);
+  if (QUALITY !== 'basse') {
+    const gi = ssgi(color, depth, normal, camera);
+    gi.sliceCount.value = QUALITY === 'haute' ? 2 : 1; gi.stepCount.value = QUALITY === 'haute' ? 12 : 8;
+    gi.radius.value = 1.2; gi.thickness.value = 0.25; gi.giIntensity.value = 6; gi.useLinearThickness.value = true;
+    const ao = gi.getAONode().r, g = gi.getGINode().rgb;
+    lit = lit.mul(mix(float(1), ao, U.ao)).add(diffuse.rgb.mul(g).mul(U.gi));
+    const refl = ssr(color, depth, normal, { metalnessNode: mr.r, roughnessNode: mr.g, camera });
+    refl.quality.value = QUALITY === 'haute' ? 0.7 : 0.45; refl.maxDistance.value = 1.5; refl.thickness.value = 0.02; refl.blurQuality = 2;
+    lit = lit.add(refl.rgb.mul(U.ssr));
+  }
+  let lit4 = vec4(lit, 1);
+  if (QUALITY !== 'basse') lit4 = motionBlur(convertToTexture(lit4), vel.xy.mul(U.mb), int(12));
+  const aa = traa(lit4, depth, vel, camera); U.aa = aa;
+  const dofN = lensBlur(aa, depth, U.focus, U.focal, U.bokeh); let img = dofN;
+  const bl = bloom(img, LOOK.bloom, LOOK.bloomRadius, LOOK.bloomThreshold); U.bloom = bl;
+  img = img.add(bl);
+  // aberration chromatique (bord de champ), vignettage, grain — après tone mapping
+  const toned = renderOutput(img);
+  const finish = Fn(() => {
+    const p = screenUV.sub(0.5), r2 = dot(p, p);
+    let c = toned.rgb;
+    const vg = mix(float(1), smoothstep(0.95, 0.15, r2.mul(2.2)), U.vig);
+    const pp = screenUV.mul(screenSize).floor(), n = hash(pp.x.add(pp.y.mul(4099)).add(U.t.mul(60).floor().mul(7919))).sub(0.5);
+    c = c.mul(vg); c = c.add(n.mul(U.grain).mul(float(1).sub(dot(c, vec3(0.299, 0.587, 0.114)).mul(0.6))));
+    return vec4(c, 1);
+  });
+  const dbg = params.get('debug');
+  pipeline.outputNode = dbg === 'raw' ? renderOutput(color) : dbg === 'lit' ? renderOutput(vec4(lit, 1)) : dbg === 'aa' ? renderOutput(aa) : dbg === 'dof' ? renderOutput(dofN) : dbg === 'bloom' ? renderOutput(vec4(bl.rgb, 1)) : dbg === 'dofaa' ? renderOutput(lensBlur(lit4, depth, U.focus, U.focal, U.bokeh)) : finish();
+  addEventListener('resize', () => { if (CAPTURE) return; renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+  return { renderer, scene, camera, world };
+}
+
+/**
+ * Profondeur de champ en une passe (rassemblement sur une spirale dorée de 32 points) : rayon de flou = clamp(|z − focus| / range) × maxPx.
+ * Chaque échantillon ne contribue que si son propre flou l'atteint : les premiers plans nets ne bavent pas sur le fond.
+ */
+function lensBlur(input, depthTex, focus, range, scale) {
+  const tex = convertToTexture(input);
+  const cocAt = u => { const z = perspectiveDepthToViewZ(depthTex.sample(u).r, cameraNear, cameraFar).negate(); return tclamp(abs(z.sub(focus)).div(range), 0, 1); };
+  return Fn(() => {
+    const uv0 = screenUV, px = vec2(1).div(screenSize), maxPx = scale.mul(screenSize.y).div(90);
+    const c0 = cocAt(uv0), sum = vec4(tex.sample(uv0).rgb, 1).toVar(), N = 32;
+    Loop({ start: int(1), end: int(N), type: 'int', condition: '<' }, ({ i }) => {
+      const fi = float(i), r = sqrt(fi.div(N)).mul(maxPx), a = fi.mul(2.39996323);
+      const off = vec2(cos(a), sin(a)).mul(r).mul(c0.max(0.0001)), su = uv0.add(off.mul(px));
+      const cs = cocAt(su), w = tclamp(cs.mul(maxPx).sub(r.mul(c0)).add(1), 0, 1).mul(tclamp(c0.mul(maxPx).sub(r.mul(c0)).add(1), 0, 1));
+      sum.addAssign(vec4(tex.sample(su).rgb.mul(w), w));
+    });
+    return vec4(sum.rgb.div(sum.a), 1);
+  })();
+}
+
+const _v = new THREE.Vector3();
+/** pose la scène à l'instant t (pur), sans rendre */
+export function poseAt(t) {
+  t = mod(t, D);
+  for (const f of _updates) f(t);
+  const L = _look ? { ...LOOK, ..._look(t) } : LOOK;
+  scene.environmentIntensity = L.env; renderer.toneMappingExposure = L.exposure;
+  U.gi.value = L.gi; U.ao.value = L.ao; U.ssr.value = L.ssr; U.mb.value = L.motionBlur; U.grain.value = L.grain; U.vig.value = L.vignette; U.t.value = t;
+  U.bloom.strength.value = L.bloom;
+  if (_sun) { const s = _sun(t); sun.position.set(...s.pos); sun.target.position.set(...(s.target || [0, 0, 0])); sun.color.set(s.color || L.sunColor); sun.intensity = s.power ?? L.sunPower; }
+  if (_cam) {
+    const c = _cam(t); camera.position.set(...c.pos); camera.lookAt(_v.set(...c.target));
+    const fov = c.fov || L.fov; if (fov !== camera.fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    U.focus.value = c.focus ?? camera.position.distanceTo(_v); U.focal.value = c.focal ?? L.focalLength; U.bokeh.value = c.bokeh ?? L.bokeh;
+  }
+}
+let _lastT = null;
+/**
+ * rend l'instant t. Si t saute (plus de 0,25 s d'écart avec l'image précédente : capture, retour en arrière, pause),
+ * l'historique temporel (TRAA) repart de l'image courante et le flou de mouvement est coupé pour cette image.
+ */
+export function renderAt(t) {
+  poseAt(t); t = mod(t, D);
+  let jump = _lastT === null; if (!jump) { const d = Math.abs(t - _lastT); jump = Math.min(d, D - d) > 0.25; }
+  if (jump) { U.aa._historyRenderTarget.setSize(1, 1); U.mb.value = 0; }
+  pipeline.render(); _lastT = t;
+}
+
+/** lance la boucle (lecteur) ; en capture, expose window.renderAt(t, n) qui rend n fois le même instant (convergence TRAA) */
+export function run({ duration } = {}) {
+  if (duration) D = duration;
+  window.D = D;
+  window.renderAt = async (t, n = 1) => {
+    // n > 1 (image fixe) : n rendus du même instant ; la gigue du TRAA fait converger l'anticrénelage et le bruit du SSGI
+    for (let i = 0; i < n; i++) renderAt(t);
+    await renderer.backend?.device?.queue?.onSubmittedWorkDone?.();
+    return true;
+  };
+  window.ready = true;
+  if (CAPTURE) return;
+  let paused = false, tp = +(params.get('t') || 0), last = performance.now();
+  addEventListener('keydown', e => { if (e.code === 'Space') paused = !paused; if (e.code === 'ArrowRight') tp += 1; if (e.code === 'ArrowLeft') tp -= 1; });
+  renderer.setAnimationLoop(now => { const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!paused) tp += dt; renderAt(tp); });
+}
